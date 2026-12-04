@@ -5,7 +5,7 @@ description: Exactly what LEXO does on your computer, what it sends to Google fo
 lang: en
 group: help
 order: 2
-updated: 2026-10-22
+updated: 2026-12-04
 ---
 
 LEXO is **local-first**: your documents stay on your computer unless you choose Google Docs OCR. It is not an offline OCR engine. OCR happens at Google, through your own account.
@@ -17,7 +17,12 @@ These never touch the network:
 - opening and previewing PDFs and images;
 - crop, split, rotate, merge, extract, reorder, and spread splitting;
 - extracting the embedded text of digital PDFs;
-- proofreading, editing, and exporting.
+- proofreading, editing, saving projects and OCR checkpoints, and exporting.
+
+Saved projects contain a copy of the prepared document and its OCR text and
+corrections. Batch checkpoint files contain recognized page text. Both are
+stored locally. The [configuration guide](/en/docs/configuration/#where-lexo-keeps-things)
+lists the folders.
 
 The only other network calls are ones you trigger: `lexo check-update` (or **Check for Updates…**) asks PyPI for the latest version number.
 

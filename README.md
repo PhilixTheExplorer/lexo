@@ -21,8 +21,9 @@ document OCR tool. It turns PDFs and images into clean, editable text, with
 strong support for **Burmese (Myanmar script)** using free, high-accuracy Google
 Docs OCR.
 
-Everything runs on your machine. The only network call is the optional OCR
-provider, which uses your own Google account, so there is nothing to pay for.
+PDF tools, text-layer extraction, saved projects, proofreading, and export run
+locally. OCR uses your own Google account, and the optional update check contacts
+PyPI.
 Lexo is built especially for Myanmar OCR work: scanned books, old Burmese PDFs,
 dataset preparation, EPUB production, and other workflows where general-purpose
 Latin-first OCR tools often fall short. Other non-Latin languages can work too
@@ -35,10 +36,10 @@ by passing the appropriate Google Docs OCR language hint.
 - Free Google Docs OCR from your own account: no paid OCR API, no per-page
   service fee, and no large local OCR model download.
 - Multi-PDF batch OCR: process selected PDF files or every PDF in a folder,
-  exporting one resumable UTF-8 TXT file per PDF.
+  exporting one UTF-8 TXT file per PDF.
 - Error recovery for long OCR runs: transient page failures are retried
-  automatically, and failed pages can be retried without re-running the whole
-  document.
+  automatically, and saved OCR checkpoints let you finish an interrupted run
+  without processing completed pages again.
 - PDF operations: extract page ranges, split, crop, rotate, merge, and split
   two-up spreads into separate pages.
 - Visual crop and split editor in the GUI: drag a crop box on the rendered page
@@ -53,6 +54,7 @@ by passing the appropriate Google Docs OCR language hint.
   cleaning.
 - Proofread before you export: the desktop app shows each page beside an editable
   text pane.
+- Save desktop projects and reopen prepared pages, OCR results, and corrections.
 - Exports: plain text (the default), Markdown (with YAML frontmatter), and JSONL
   (for NLP and LLM workflows).
 - A desktop GUI and a scriptable CLI, both driving the same engine.
@@ -109,6 +111,24 @@ lexo pdf crop book.pdf --top 8 --bottom 8 -o trimmed.pdf
 
 Run `lexo --help` (or `lexo pdf --help`) for the full command list.
 
+## Resume desktop OCR
+
+Use **File → Save Project** (`Ctrl+S`) to save the prepared pages, recognized
+text, proofreading corrections, and your current page. Close the document and
+open it again from the start screen's **Projects** button or the menu bar's
+**Projects → Browse Projects**. Saved projects contain a copy of the prepared
+PDF or image set, including its page order.
+
+Run Google Docs OCR again to process the remaining pages. New OCR results and
+corrections are saved as you work. Use **Save Project** again after changing the
+prepared pages or to save a new reading position. **Reprocess completed pages**
+runs OCR again on the selected range while keeping your corrections.
+
+Projects live in the `projects` folder in the Lexo data directory shown by
+`lexo info`. Select a project and click **Show in Folder** to open its location.
+Reopening the same source directly also restores OCR for matching
+work saved before you created a project.
+
 ## Batch OCR PDFs
 
 Use batch OCR to process multiple PDFs without opening and exporting each one
@@ -125,9 +145,11 @@ You can also pass specific PDF files:
 lexo ocr-batch chapter-a.pdf chapter-b.pdf --out-dir ./txt
 ```
 
-Lexo keeps each source filename and changes its extension to `.txt`. Existing
-TXT files are skipped so an interrupted batch can resume; pass `--overwrite` to
-replace them. Batch OCR processes every page visually by default. Pass
+Lexo keeps each source filename and changes its extension to `.txt`. Rerun the
+batch with the same output folder and OCR options to resume unfinished files.
+Completed pages are saved locally in `.lexo-ocr.sqlite3` in that folder. Existing
+TXT files are skipped by default. Pass `--overwrite` to replace them using any
+matching checkpoints. Batch OCR processes every page visually by default. Pass
 `--no-force-ocr` if usable embedded text should be preserved instead.
 
 In the desktop app, choose **Batch OCR PDFs** on the welcome screen or open

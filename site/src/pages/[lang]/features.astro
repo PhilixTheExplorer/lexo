@@ -84,7 +84,7 @@ const content: Record<
         title: "Scanned PDFs and images",
         body: [
           "Open a scanned PDF, a single image, or a set of images as one document. PNG, JPEG, TIFF, and BMP all work.",
-          "Results arrive page by page. Transient failures retry automatically, and Retry Failed Pages re-runs only what still failed, so a long book never has to start over.",
+          "Results arrive page by page. Save a project to reopen the prepared pages, completed OCR, and corrections. Retry Failed Pages re-runs only the pages that still failed.",
         ],
         commands: ["lexo ocr scan.pdf --lang my -o scan.txt"],
       },
@@ -102,7 +102,7 @@ const content: Record<
         id: "batch",
         title: "Batch PDF OCR",
         body: [
-          "OCR a folder of PDFs, or a hand-picked list, into one UTF-8 .txt per file. Existing outputs are skipped, so an interrupted batch resumes where it stopped.",
+          "OCR a folder or a selected list of PDFs into one UTF-8 .txt per file. Rerun an interrupted batch to pick up unfinished pages within each PDF.",
           "In the app: Batch OCR PDFs on the welcome screen, or Ctrl+Alt+O. From the CLI: lexo ocr-batch.",
         ],
         image: batchDialog,
@@ -220,7 +220,7 @@ const content: Record<
         title: "စကင် PDF နှင့် ပုံများ",
         body: [
           "စကင် PDF၊ ပုံတစ်ပုံ သို့မဟုတ် ပုံအစုကို စာရွက်စာတမ်း တစ်ခုအဖြစ် ဖွင့်နိုင်ပါတယ်။ PNG၊ JPEG၊ TIFF နှင့် BMP အားလုံး ရပါတယ်။",
-          "ရလဒ်တွေကို စာမျက်နှာအလိုက် ပြပေးပါတယ်။ ယာယီချို့ယွင်းမှုများကို အလိုအလျောက် ထပ်မံကြိုးစားပြီး Retry Failed Pages ဖြင့် မအောင်မြင်သေးတာတွေကိုသာ ပြန်လုပ်နိုင်တဲ့အတွက် စာအုပ်ရှည်ကြီးကို အစကနေ ပြန်စရန် မလိုပါဘူး။",
+          "ရလဒ်တွေကို စာမျက်နှာအလိုက် ပြပေးပါတယ်။ Project သိမ်းထားရင် ပြင်ဆင်ထားတဲ့ စာမျက်နှာတွေ၊ ပြီးသား OCR ရလဒ်တွေနဲ့ စာသားပြင်ဆင်ချက်တွေကို ပြန်ဖွင့်နိုင်ပါတယ်။ Retry Failed Pages ဖြင့် မအောင်မြင်သေးတဲ့ စာမျက်နှာတွေကိုသာ ပြန်လုပ်နိုင်ပါတယ်။",
         ],
         commands: ["lexo ocr scan.pdf --lang my -o scan.txt"],
       },
@@ -238,7 +238,7 @@ const content: Record<
         id: "batch",
         title: "Batch PDF OCR",
         body: [
-          "Folder ထဲက PDF အားလုံး သို့မဟုတ် ရွေးထားတဲ့ PDF တွေကို OCR လုပ်ပြီး တစ်ဖိုင်လျှင် UTF-8 .txt တစ်ခု ထုတ်ပေးပါတယ်။ ရလဒ်ဖိုင် ရှိပြီးသားဆိုရင် ကျော်ပေးတာကြောင့် အလုပ်ရပ်သွားရင် ပြန်စပြီး ကျန်တဲ့ဖိုင်တွေကို ဆက်လုပ်နိုင်ပါတယ်။",
+          "Folder ထဲက PDF တွေ သို့မဟုတ် ရွေးထားတဲ့ PDF တွေကို OCR လုပ်ပြီး တစ်ဖိုင်လျှင် UTF-8 .txt တစ်ခု ထုတ်ပေးပါတယ်။ Batch ရပ်သွားရင် ပြန်လုပ်နိုင်ပြီး PDF တစ်ဖိုင်စီမှာ ကျန်တဲ့ စာမျက်နှာတွေကို ဆက်လုပ်ပေးပါတယ်။",
           "အက်ပ်ရဲ့ အဖွင့်မျက်နှာပြင်မှာ Batch OCR PDFs ကို ရွေးပါ သို့မဟုတ် Ctrl+Alt+O ကို နှိပ်ပါ။ CLI မှာ lexo ocr-batch ကို သုံးနိုင်ပါတယ်။",
         ],
         image: batchDialog,

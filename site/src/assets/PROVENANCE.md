@@ -5,8 +5,9 @@ cropping, resizing, and re-encoding.
 
 ## `screens/`
 
-Captured with `QWidget.grab()` from the actual LEXO 0.4.1 PySide6 `MainWindow` on Windows,
-at a Qt scale factor of 1.5, driven by a script rather than by hand.
+Captured with `QWidget.grab()` from the PySide6 `MainWindow` on Windows at a Qt
+scale factor of 1.5. The welcome screen is from LEXO 0.5.0. The other
+screenshots show the 0.4.1 workflows.
 
 - The documents shown are synthetic: pages of `README.my.md` text set in Padauk,
   printed to PDF, then rasterized with mild rotation, grain, and blur so they behave like a

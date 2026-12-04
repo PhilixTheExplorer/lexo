@@ -5,7 +5,7 @@ description: LEXO_ environment variables for OCR language, render resolution, co
 lang: en
 group: reference
 order: 3
-updated: 2026-10-22
+updated: 2026-12-04
 ---
 
 LEXO works without configuration. When you need to change a default, set an environment variable, or put the same keys in a `.env` file in the folder you run LEXO from.
@@ -46,13 +46,15 @@ LEXO_CONCURRENCY=2
 Run `lexo info` to see the exact folders on your machine:
 
 ```text
-lexo 0.4.1
+lexo <version>
 data dir:   …
 config dir: …
 ```
 
 - **Config folder**: where `credentials.json` usually goes.
-- **Data folder**: working copies and temporary files. **Help → Clean Up Temporary Files…** in the desktop app removes leftovers from earlier sessions.
+- **Data folder** stores desktop projects under `projects/` and OCR checkpoints for loose documents in `ocr-checkpoints.sqlite3`.
+- **Batch output folder** stores the exported TXT files and their OCR checkpoints in `.lexo-ocr.sqlite3`.
+- **System temporary folder** holds desktop working copies. Use **Help → Clean Up Temporary Files…** to remove leftover working copies.
 - **OS keychain**: the Google sign-in token. Not a file you manage; `lexo logout` removes it.
 
 Folder locations follow each operating system's conventions (via `platformdirs`).

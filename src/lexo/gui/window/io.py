@@ -7,6 +7,7 @@ this layer is the bridge between that model and the Qt widgets.
 from __future__ import annotations
 
 import base64
+import sqlite3
 from dataclasses import replace
 from pathlib import Path
 
@@ -28,6 +29,9 @@ from lexo.gui.qt import (
     Qt,
 )
 from lexo.gui.rendering import render_page, render_pdf_page_from_doc
+from lexo.infra import paths as app_paths
+from lexo.infra.ocr_checkpoint import OcrCheckpoint
+from lexo.infra.projects import Project, list_projects
 
 # Per-page status -> (material icon, color) badge drawn on the thumbnail corner.
 # Pages that still need OCR get no badge, to keep the strip quiet.
@@ -43,7 +47,7 @@ class DocumentIOMixin:
     # opening
 
     def open_document(self) -> None:
-        if not self._confirm_discard():
+        if not self.open_act.isEnabled() or not self._confirm_discard():
             return
         filters = "Documents (*.pdf *.png *.jpg *.jpeg *.tif *.tiff *.bmp);;All files (*.*)"
         filename, _ = QFileDialog.getOpenFileName(self, "Open document", "", filters)
@@ -52,7 +56,7 @@ class DocumentIOMixin:
             self.load_document([path], "pdf" if path.suffix.lower() == ".pdf" else "images")
 
     def open_image_set(self) -> None:
-        if not self._confirm_discard():
+        if not self.open_set_act.isEnabled() or not self._confirm_discard():
             return
         filenames, _ = QFileDialog.getOpenFileNames(self, "Open image set", "", IMAGE_FILTER)
         if filenames:
@@ -63,6 +67,8 @@ class DocumentIOMixin:
             return
         self.document.cleanup()
         self.document = None
+        self.project = None
+        self.ocr_checkpoint = None
         self.doc = None
         self.current = 0
         self.page_count = 0
@@ -89,41 +95,66 @@ class DocumentIOMixin:
         self.status.showMessage("Closed document")
         self._refresh()
 
-    def load_document(self, paths: list[Path], kind: str) -> None:
+    def _refresh_projects(self) -> None:
+        self.projects_panel.set_projects(list_projects())
+
+    def open_project(self, project: Project) -> None:
+        if not self.open_act.isEnabled() or not self._confirm_discard():
+            return
+        try:
+            project = Project.open(project.directory)
+        except (OSError, ValueError, TypeError, KeyError) as exc:
+            QMessageBox.critical(self, "Open project failed", str(exc))
+            self._refresh_projects()
+            return
+        self.load_document(list(project.files), project.kind, project=project)
+
+    def load_document(
+        self, paths: list[Path], kind: str, *, project: Project | None = None
+    ) -> None:
         self.status.showMessage("Opening document...")
         self.progress.setRange(0, 0)
         self.progress.show()
         self._pump_ui()
+        document = None
         try:
             document = WorkingDocument.open(self.service.toolkit, self._tmpdir, paths, kind)
+            scan = document.scan_pages()
         except Exception as exc:
+            if document is not None:
+                document.cleanup()
             self.progress.hide()
             QMessageBox.critical(self, "Open failed", str(exc))
             return
         previous = self.document
+        self._restore_project_docks()
         self.document = document
+        self.project = project
+        if project is not None:
+            document.source = Path(project.name)
         self.current = 0
         self.doc = None
         self.edits.clear()
         self.page_texts.clear()
-        try:
-            self._load_page_model()
-        except Exception as exc:
-            self.progress.hide()
-            QMessageBox.critical(self, "Open failed", str(exc))
-            document.cleanup()
-            self.document = previous
-            return
+        self.page_count = document.page_count
+        self._apply_scan_to_model(scan)
         if previous is not None:
             previous.cleanup()
+        self.reprocess_ocr.setChecked(False)
+        self._bind_ocr_checkpoint()
+        restored = self._restore_ocr_checkpoint()
         self.status.showMessage("Rendering page thumbnails...")
         self.progress.setRange(0, max(1, self.page_count))
         self.progress.setValue(0)
         self._pump_ui()
-        self._reload_pages()
-        self.show_page(0)
+        start_page = min(project.current_page, self.page_count - 1) if project else 0
+        self._reload_pages(select=start_page)
+        self.show_page(start_page)
         self.progress.hide()
-        self.status.showMessage(f"Opened {self._title()} ({self.page_count} page(s))")
+        message = f"Opened {self._title()} ({self.page_count} page(s))"
+        if restored:
+            message += f" · Restored OCR for {restored} page(s)"
+        self.status.showMessage(message)
         self._update_title()
         self._refresh()
         # If the crop box is toggled on (e.g. the Edit tab is active), show it.
@@ -131,10 +162,74 @@ class DocumentIOMixin:
 
     # page model
 
-    def _load_page_model(self) -> None:
+    def _ocr_input(self) -> Path | list[Path]:
         assert self.document is not None
-        self.page_count = self.document.page_count
-        self._apply_scan_to_model(self.document.scan_pages())
+        if self.document.is_image_set:
+            return self.document.work_images
+        return self.document.ocr_path(0)
+
+    def _bind_ocr_checkpoint(self) -> None:
+        self.ocr_checkpoint = None
+        try:
+            database = (
+                self.project.database
+                if self.project
+                else app_paths.data_dir() / "ocr-checkpoints.sqlite3"
+            )
+            self.ocr_checkpoint = self._new_ocr_checkpoint(database)
+        except (OSError, sqlite3.Error) as exc:
+            self._checkpoint_error(exc)
+
+    def _new_ocr_checkpoint(self, database: Path) -> OcrCheckpoint:
+        return self.service.ocr_checkpoint(
+            self._ocr_input(), database, provider="google", force_ocr=True
+        )
+
+    def _checkpoint_error(self, exc: Exception) -> None:
+        self.ocr_checkpoint = None
+        QMessageBox.warning(self, "OCR recovery unavailable", str(exc))
+
+    def _restore_ocr_checkpoint(self) -> int:
+        checkpoint = self.ocr_checkpoint
+        if checkpoint is None:
+            return 0
+        try:
+            pages = checkpoint.pages()
+            self.edits.update(checkpoint.edits())
+        except (OSError, sqlite3.Error) as exc:
+            self._checkpoint_error(exc)
+            return 0
+        if pages:
+            self.ocr_mode_btn.setChecked(True)
+            self.doc = self._merge_run_result(
+                self.doc,
+                ExtractedDoc(checkpoint.doc_id, self.document.source.name, self.page_count, pages),
+            )
+            for page in pages:
+                self.page_texts[page.index] = page.text
+                self._set_page_status(
+                    page.index, "failed" if page.kind == TextKind.FAILED else "done"
+                )
+        return sum(page.kind != TextKind.FAILED for page in pages)
+
+    def _advance_ocr_checkpoint(self, order: list[int] | None = None) -> None:
+        previous = self.ocr_checkpoint
+        self._bind_ocr_checkpoint()
+        checkpoint = self.ocr_checkpoint
+        if checkpoint is None or checkpoint == previous:
+            return
+        try:
+            if previous is not None and order is not None:
+                positions = {old: new for new, old in enumerate(order)}
+                checkpoint.save_pages(
+                    [replace(page, index=positions[page.index]) for page in previous.pages()]
+                )
+                if self.doc is not None:
+                    self.doc = replace(self.doc, doc_id=checkpoint.doc_id)
+            for index, correction in self.edits.items():
+                checkpoint.save_edit(index, correction)
+        except (OSError, sqlite3.Error) as exc:
+            self._checkpoint_error(exc)
 
     def _apply_scan_to_model(self, scan: list[PageText]) -> None:
         """Set the per-page kind/status/text dicts from a fresh page scan."""
@@ -365,10 +460,18 @@ class DocumentIOMixin:
     def _save_current_text(self) -> None:
         if self.page_count:
             text = self.text.toPlainText()
-            if text != self.page_texts.get(self.current, ""):
-                self.edits[self.current] = text
+            correction = text if text != self.page_texts.get(self.current, "") else None
+            if correction == self.edits.get(self.current):
+                return
+            if correction is not None:
+                self.edits[self.current] = correction
             else:
                 self.edits.pop(self.current, None)
+            if self.ocr_checkpoint is not None:
+                try:
+                    self.ocr_checkpoint.save_edit(self.current, correction)
+                except (OSError, sqlite3.Error) as exc:
+                    self._checkpoint_error(exc)
 
     def effective_text(self, index: int) -> str:
         return self.edits.get(index, self.page_texts.get(index, ""))
@@ -383,21 +486,46 @@ class DocumentIOMixin:
 
     # saving / export
 
-    def save_document(self) -> None:
-        if self.document is None:
-            return
-        if self.document.is_image_set:
-            self.save_document_as()
-            return
+    def save_project(self) -> bool:
+        document = self.document
+        if document is None or not self.save_act.isEnabled():
+            return False
+        self._save_current_text()
         try:
-            self.document.save()
-        except Exception as exc:
-            QMessageBox.critical(self, "Save failed", str(exc))
-            return
+            project = self.project or Project.create(document.source.name, document.kind)
+            checkpoint = self._new_ocr_checkpoint(project.database)
+            previous = self.ocr_checkpoint
+            if previous != checkpoint:
+                if previous is not None and previous.doc_id == checkpoint.doc_id:
+                    checkpoint.save_pages(previous.pages())
+                elif self.doc is not None and self.doc.doc_id == checkpoint.doc_id:
+                    checkpoint.save_pages(
+                        [
+                            page
+                            for page in self.doc.pages
+                            if page.kind in (TextKind.SCANNED, TextKind.FAILED)
+                        ]
+                    )
+                for index, correction in self.edits.items():
+                    checkpoint.save_edit(index, correction)
+            self.project = project.save(
+                document.project_sources() if document.dirty or not project.files else None,
+                self.page_count,
+                self.current,
+            )
+        except (OSError, sqlite3.Error, ValueError) as exc:
+            QMessageBox.critical(self, "Save project failed", str(exc))
+            return False
+        self.ocr_checkpoint = checkpoint
+        document.dirty = False
+        if self._project_dock_state is not None:
+            self._refresh_projects()
         self._update_title()
-        self.notify(f"Saved {self.document.source.name}")
+        self._refresh()
+        self.notify(f"Saved project · {project.name}")
+        return True
 
-    def save_document_as(self) -> None:
+    def save_document_copy(self) -> None:
         if self.document is None:
             return
         if self.document.is_image_set:
@@ -409,21 +537,19 @@ class DocumentIOMixin:
             except Exception as exc:
                 QMessageBox.critical(self, "Save failed", str(exc))
                 return
-            self._update_title()
             self.notify("Saved images")
             return
         suffix = (self.document.work_path or self.document.work_images[0]).suffix
         out, _ = QFileDialog.getSaveFileName(
-            self, "Save As", f"{self._stem()}{suffix}", f"*{suffix}"
+            self, "Save Document Copy", f"{self._stem()}{suffix}", f"*{suffix}"
         )
         if not out:
             return
         try:
-            self.document.save(Path(out))
+            self.document.save_copy(Path(out))
         except Exception as exc:
             QMessageBox.critical(self, "Save failed", str(exc))
             return
-        self._update_title()
         self.notify(f"Saved {Path(out).name}")
 
     def export_current(self) -> None:

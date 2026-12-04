@@ -60,13 +60,13 @@ lexo ocr-batch ./clean --out-dir ./txt
 
 <Shot src={batch} alt="LEXO's Batch OCR PDFs dialog with PDF files, output folder, and OCR language." caption="The same thing in the desktop app: File → Batch OCR PDFs." bed={false} />
 
-Batch runs are resumable. If the connection drops or you stop for the night, run the same command again: files that already have output are skipped. Use `--overwrite` only when you've re-cleaned a file and want new text.
+Batch runs resume at the page level. If the connection drops or you pause the batch, run the same command with the same output folder and OCR settings. Existing TXT files are skipped by default. Use `--overwrite` to replace them.
 
 Long runs take time; OCR speed depends on your connection and Google's response. Leave it running.
 
 ## 5. Proofread where it matters
 
-Batch output is plain text. For volumes that need careful proofreading, open the cleaned PDF in the desktop app, run Google Docs OCR there, and correct page by page with the image beside the text. Then export the format you chose in step 1.
+Batch output is plain text. For volumes that need careful proofreading, open the cleaned PDF in the desktop app, run Google Docs OCR there, and correct page by page with the image beside the text. Save each volume as a project to keep the prepared pages and corrections together, then export the format you chose in step 1.
 
 Keep a simple log: which volumes are OCR'd, which are proofread, and by whom.
 
@@ -82,7 +82,7 @@ archive/
   final/    proofread exports
 ```
 
-Never overwrite the raw scans. LEXO itself never modifies the file you open unless you choose Save, but your own scripts might.
+Keep the raw scans. In LEXO, **Save Project** keeps the prepared pages with your OCR. **Save Document Copy** writes the pages to a location you choose.
 
 ## Rights and privacy
 

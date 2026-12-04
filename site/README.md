@@ -42,7 +42,6 @@ src/
   lib/              schema.org builders, changelog parser, collection helpers
   pages/[lang]/     every localized route
 public/
-  media/            the three walkthrough videos (H.264)
   og/               social cards, one per page and language
   _headers          security and cache headers for Cloudflare
   _redirects        "/" → "/en/"
@@ -50,6 +49,7 @@ public/
 
 Facts come from the repository, not from copies: the version is read from
 `src/lexo/__init__.py` and the changelog page is generated from `CHANGELOG.md` at build time.
+Walkthrough videos are hosted on YouTube. Their IDs are in `src/data/site.ts`.
 
 ## Content
 

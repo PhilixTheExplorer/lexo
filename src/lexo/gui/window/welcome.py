@@ -1,14 +1,10 @@
-"""The start screen shown when no document is open.
-
-A self-contained widget: the logo, a short intro, the two import buttons, and a
-how-it-works guide. It only needs the open actions (for their icons and to
-trigger them), so it carries no window state of its own.
-"""
+"""The start screen for importing a document or resuming a saved project."""
 
 from __future__ import annotations
 
 from lexo.gui.qt import (
     QAction,
+    QGridLayout,
     QLabel,
     QPushButton,
     QScrollArea,
@@ -29,6 +25,7 @@ class WelcomePanel(QWidget):
         open_action: QAction,
         open_set_action: QAction,
         batch_action: QAction,
+        projects_action: QAction,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -41,6 +38,7 @@ class WelcomePanel(QWidget):
         scroll.setObjectName("ImportScroll")
         scroll.setWidgetResizable(True)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         outer.addWidget(scroll)
 
         content = QWidget()
@@ -87,31 +85,41 @@ class WelcomePanel(QWidget):
         layout.addSpacing(28)
 
         actions_group = QWidget()
-        actions_layout = QVBoxLayout(actions_group)
+        actions_group.setObjectName("WelcomeActions")
+        actions_group.setFixedWidth(420)
+        actions_layout = QGridLayout(actions_group)
         actions_layout.setContentsMargins(0, 0, 0, 0)
         actions_layout.setSpacing(10)
+        actions_layout.setColumnStretch(0, 1)
+        actions_layout.setColumnStretch(1, 1)
 
         import_button = QPushButton("Import PDF or Image")
         import_button.setObjectName("PrimaryButton")
         import_button.setIcon(open_action.icon())
-        import_button.setIconSize(QSize(18, 18))
         import_button.setToolTip("Open a single PDF or image")
         import_button.clicked.connect(open_action.trigger)
         image_set_button = QPushButton("Select Image Set")
         image_set_button.setObjectName("SecondaryButton")
         image_set_button.setIcon(open_set_action.icon())
-        image_set_button.setIconSize(QSize(18, 18))
         image_set_button.setToolTip("Open several images as one multi-page document")
         image_set_button.clicked.connect(open_set_action.trigger)
         batch_button = QPushButton("Batch OCR PDFs")
         batch_button.setObjectName("SecondaryButton")
         batch_button.setIcon(batch_action.icon())
-        batch_button.setIconSize(QSize(18, 18))
         batch_button.setToolTip("OCR multiple PDFs into separate TXT files")
         batch_button.clicked.connect(batch_action.trigger)
-        actions_layout.addWidget(import_button, 0, Qt.AlignCenter)
-        actions_layout.addWidget(image_set_button, 0, Qt.AlignCenter)
-        actions_layout.addWidget(batch_button, 0, Qt.AlignCenter)
+        self.projects_button = QPushButton("Projects")
+        self.projects_button.setObjectName("SecondaryButton")
+        self.projects_button.setIcon(projects_action.icon())
+        self.projects_button.clicked.connect(projects_action.trigger)
+        projects_action.changed.connect(
+            lambda: self.projects_button.setEnabled(projects_action.isEnabled())
+        )
+        buttons = (import_button, image_set_button, batch_button, self.projects_button)
+        for index, button in enumerate(buttons):
+            button.setIconSize(QSize(18, 18))
+            button.setFixedHeight(44)
+            actions_layout.addWidget(button, index // 2, index % 2)
         layout.addWidget(actions_group, 0, Qt.AlignCenter)
 
         # Below the buttons: how the workflow runs.

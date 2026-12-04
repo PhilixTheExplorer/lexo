@@ -27,6 +27,10 @@ class PageRanges:
         return cls([_Range(None, None)])
 
     @classmethod
+    def from_indexes(cls, indexes: list[int]) -> PageRanges:
+        return cls([_Range(index + 1, index + 1) for index in indexes])
+
+    @classmethod
     def parse(cls, spec: str) -> PageRanges:
         if not spec or not spec.strip():
             raise ValueError("empty page range")

@@ -12,6 +12,7 @@ from lexo.gui.preview import PreviewLabel, PreviewScrollArea
 from lexo.gui.qt import (
     QAction,
     QButtonGroup,
+    QCheckBox,
     QComboBox,
     QDockWidget,
     QGroupBox,
@@ -37,6 +38,7 @@ from lexo.gui.qt import (
 )
 from lexo.gui.resources import myanmar_font_family
 from lexo.gui.tune_panel import TunePanel
+from lexo.gui.window.projects import ProjectsPanel
 from lexo.gui.window.welcome import WelcomePanel
 
 
@@ -95,21 +97,24 @@ class BuildMixin:
         self.open_set_act.setShortcut("Ctrl+Shift+O")
         self.open_set_act.setToolTip("Open several images as one multi-page document")
         self.open_set_act.triggered.connect(self.open_image_set)
+        self.projects_act = QAction("Browse Projects", self)
+        self.projects_act.setIcon(material_icon("folder_open"))
+        self.projects_act.triggered.connect(self.show_projects)
         self.batch_ocr_act = QAction("Batch OCR PDFs...", self)
         self.batch_ocr_act.setIcon(material_icon("dynamic_feed"))
         self.batch_ocr_act.setShortcut("Ctrl+Alt+O")
         self.batch_ocr_act.setToolTip("OCR multiple PDFs into separate TXT files (Ctrl+Alt+O)")
         self.batch_ocr_act.triggered.connect(self.batch_ocr)
-        self.save_act = QAction("Save", self)
+        self.save_act = QAction("Save Project", self)
         self.save_act.setIcon(material_icon("save"))
         self.save_act.setShortcut(QKeySequence.Save)
-        self.save_act.setToolTip("Save page edits back to the original file")
-        self.save_act.triggered.connect(self.save_document)
-        self.save_as_act = QAction("Save As...", self)
+        self.save_act.setToolTip("Save the prepared document, OCR, and corrections as a project")
+        self.save_act.triggered.connect(self.save_project)
+        self.save_as_act = QAction("Save Document Copy...", self)
         self.save_as_act.setIcon(material_icon("save_alt"))
         self.save_as_act.setShortcut("Ctrl+Shift+S")
         self.save_as_act.setToolTip("Save the edited document to a new file")
-        self.save_as_act.triggered.connect(self.save_document_as)
+        self.save_as_act.triggered.connect(self.save_document_copy)
         self.export_act = QAction("Export Text...", self)
         self.export_act.setIcon(material_icon("file_download"))
         self.export_act.setShortcut("Ctrl+E")
@@ -225,6 +230,10 @@ class BuildMixin:
         file_menu.addAction(self.close_act)
         file_menu.addAction(self.exit_act)
 
+        self.projects_menu = self.menuBar().addMenu("&Projects")
+        self.projects_menu.addAction(self.projects_act)
+        self.projects_menu.addAction(self.save_act)
+
         process_menu = self.menuBar().addMenu("&Process")
         process_menu.addAction(self.run_act)
         process_menu.addAction(self.cancel_act)
@@ -264,11 +273,15 @@ class BuildMixin:
         self._build_work_surface()
 
         self.empty_import_panel = WelcomePanel(
-            self.open_act, self.open_set_act, self.batch_ocr_act, self
+            self.open_act, self.open_set_act, self.batch_ocr_act, self.projects_act, self
         )
+        self.projects_panel = ProjectsPanel(self)
+        self.projects_panel.project_opened.connect(self.open_project)
+        self.projects_panel.back_requested.connect(self.leave_projects)
 
         self.central_stack = QStackedWidget()
         self.central_stack.addWidget(self.empty_import_panel)
+        self.central_stack.addWidget(self.projects_panel)
         self.central_stack.addWidget(self.work_surface)
         self.central_stack.setCurrentWidget(self.empty_import_panel)
         self.setCentralWidget(self.central_stack)
@@ -479,6 +492,10 @@ class BuildMixin:
         mode_layout.addWidget(self.extract_mode_btn)
         mode_layout.addWidget(self.ocr_mode_btn)
         workflow_layout.addWidget(mode_box)
+
+        self.reprocess_ocr = QCheckBox("Reprocess completed pages")
+        self.reprocess_ocr.setToolTip("Run OCR again on selected pages and keep proofreading edits")
+        workflow_layout.addWidget(self.reprocess_ocr)
 
         run_row = QHBoxLayout()
         self.run_btn = self._make_run_panel_button(self.run_act)

@@ -74,12 +74,12 @@ const copy = {
         setupLink: "Read the setup guide",
         flowTitle: "One document, start to finish",
         flowLede:
-            "LEXO works like an editor, not an upload box. Your original file is untouched until you save.",
+            "Edit a working copy, save it as a project, and return to your completed OCR and corrections later.",
         steps: [
             {
                 title: "Open",
                 body: "Open a PDF, a single image, or a set of images. Digital and scanned pages can live in the same document.",
-                alt: "LEXO welcome screen with Import PDF or Image, Select Image Set, and Batch OCR PDFs buttons.",
+                alt: "LEXO welcome screen with Import PDF or Image, Select Image Set, Batch OCR PDFs, and Projects.",
             },
             {
                 title: "Tune the pages",
@@ -125,7 +125,7 @@ const copy = {
         batchBody:
             "Point LEXO at a folder or a handful of PDFs. Each source becomes a UTF-8 .txt with the same name. Files that already exist are skipped, so a stopped batch picks up where it left off.",
         batchFacts: [
-            "Resumable: existing outputs are skipped unless you pass --overwrite",
+            "Resume unfinished PDFs at the page level. Existing outputs skip by default.",
             "Every page is OCR'd by default; --no-force-ocr keeps usable embedded text",
             "In the app: Batch OCR PDFs on the welcome screen, or Ctrl+Alt+O",
         ],
@@ -215,12 +215,12 @@ const copy = {
         setupLink: "ပြင်ဆင်နည်း လမ်းညွှန် ဖတ်ရန်",
         flowTitle: "စာရွက်စာတမ်းတစ်ခုကို အစမှ အဆုံးအထိ",
         flowLede:
-            "LEXO မှာ ဖိုင်တင်ပို့ရုံသာမက စာမျက်နှာတွေနဲ့ စာသားကိုပါ ပြင်ဆင်နိုင်ပါတယ်။ ဖိုင်ကို မသိမ်းမချင်း မူရင်းဖိုင်ကို မပြောင်းလဲပါဘူး။",
+            "စာရွက်စာတမ်းမိတ္တူကို ပြင်ဆင်ပြီး Project အဖြစ် သိမ်းထားနိုင်ပါတယ်။ ပြီးသား OCR ရလဒ်တွေနဲ့ စာသားပြင်ဆင်ချက်တွေကို နောက်မှ ပြန်ဖွင့်နိုင်ပါတယ်။",
         steps: [
             {
                 title: "ဖွင့်ခြင်း",
                 body: "PDF၊ ပုံတစ်ပုံ သို့မဟုတ် ပုံအစုကို ဖွင့်ပါ။ စာသားပါတဲ့ စာမျက်နှာတွေနဲ့ စကင်ဖတ်ထားတဲ့ စာမျက်နှာတွေ ရောပါနေတဲ့ ဖိုင်ကိုလည်း သုံးနိုင်ပါတယ်။",
-                alt: "Import PDF or Image၊ Select Image Set နှင့် Batch OCR PDFs ခလုတ်များပါတဲ့ LEXO အဖွင့်မျက်နှာပြင်။",
+                alt: "Import PDF or Image၊ Select Image Set၊ Batch OCR PDFs နှင့် Projects ခလုတ်များပါတဲ့ LEXO အဖွင့်မျက်နှာပြင်။",
             },
             {
                 title: "စာမျက်နှာများ ပြင်ဆင်ခြင်း",
@@ -266,7 +266,7 @@ const copy = {
         batchBody:
             "Folder တစ်ခု သို့မဟုတ် PDF ဖိုင်အချို့ကို ရွေးပါ။ PDF တစ်ဖိုင်လျှင် မူရင်းအမည်နဲ့ UTF-8 .txt ဖိုင်တစ်ခု ထုတ်ပေးပါတယ်။ ရလဒ်ဖိုင် ရှိပြီးသားဆိုရင် ကျော်ပေးတာကြောင့် အလုပ်ရပ်သွားရင်လည်း ပြန်စပြီး ကျန်တဲ့ဖိုင်တွေကို ဆက်လုပ်နိုင်ပါတယ်။",
         batchFacts: [
-            "ရပ်သွားရင် ဆက်လုပ်နိုင်ပါတယ်။ --overwrite မပေးထားရင် ရှိပြီးသား ရလဒ်ဖိုင်တွေကို ကျော်ပေးပါတယ်",
+            "မပြီးသေးတဲ့ PDF တွေရဲ့ ကျန်တဲ့ စာမျက်နှာတွေကို ဆက်လုပ်နိုင်ပါတယ်။ ရလဒ်ဖိုင်ရှိပြီးသား PDF တွေကို ကျော်ပေးပါတယ်",
             "မူလအားဖြင့် စာမျက်နှာတိုင်းကို OCR လုပ်ပါတယ်။ --no-force-ocr ဖြင့် PDF ထဲ ပါပြီးသား အသုံးဝင်တဲ့ စာသားကို ထိန်းထားနိုင်ပါတယ်",
             "App ထဲတွင် အဖွင့်မျက်နှာပြင်ရှိ Batch OCR PDFs သို့မဟုတ် Ctrl+Alt+O",
         ],

@@ -5,7 +5,7 @@ description: OCR many PDFs in one run with LEXO. One UTF-8 text file per PDF, re
 lang: en
 group: guides
 order: 4
-updated: 2026-10-22
+updated: 2026-12-04
 ---
 
 import Shot from "~/components/Shot.astro";
@@ -53,9 +53,9 @@ Each output keeps the source's file name with a `.txt` extension: `chapter-a.pdf
 
 ## Resuming and overwriting
 
-If a `.txt` with the target name already exists, LEXO **skips** that PDF. An interrupted batch can simply be run again: finished files are skipped and the rest are processed.
+Rerun an interrupted batch with the same output folder and OCR settings. LEXO skips existing TXT files by default and resumes unfinished PDFs at the page level. The output folder's `.lexo-ocr.sqlite3` database stores completed page text. A TXT file is written after all its pages succeed.
 
-To replace existing files:
+Use `--overwrite` to replace existing TXT files. LEXO still reuses matching page checkpoints.
 
 ```bash
 lexo ocr-batch ./pdfs --out-dir ./txt --overwrite

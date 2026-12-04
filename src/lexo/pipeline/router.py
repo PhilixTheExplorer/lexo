@@ -7,7 +7,6 @@ documents are handled page by page. force_ocr overrides for bad text layers.
 
 from __future__ import annotations
 
-import hashlib
 import io
 import uuid
 from collections.abc import Callable
@@ -17,7 +16,7 @@ from pathlib import Path
 from lexo.domain.events import Event, PageCompleted, RunCancelled, RunCompleted, RunStarted
 from lexo.domain.models import ExtractedDoc, OcrResult, PageImage, PageText, TextKind
 from lexo.domain.ranges import PageRanges
-from lexo.infra.hashing import sha256_file
+from lexo.infra.hashing import sha256_file, sha256_image_set
 from lexo.pipeline.engine import CancellationToken, Cancelled, OcrEngine
 from lexo.ports.pdf_toolkit import PdfToolkit
 
@@ -60,11 +59,12 @@ class OcrRouter:
         postprocessor: Postprocessor | None = None,
         on_event: EventSink | None = None,
         token: CancellationToken | None = None,
+        doc_id: str | None = None,
     ) -> ExtractedDoc:
         page_count = self.toolkit.page_count(pdf)
         # Hash the source once and reuse it for every rendered page and the final
         # doc id; sha256 of a large PDF on every batch was pure waste.
-        doc_id = sha256_file(pdf)
+        doc_id = doc_id or sha256_file(pdf)
         text_pages = self.toolkit.extract_text_layer(
             pdf, ranges or PageRanges.all_pages(), detect_scanned=True
         )
@@ -159,13 +159,14 @@ class OcrRouter:
         postprocessor: Postprocessor | None = None,
         on_event: EventSink | None = None,
         token: CancellationToken | None = None,
+        doc_id: str | None = None,
     ) -> ExtractedDoc:
         from PIL import Image
 
         with Image.open(path) as image:
             buffer = io.BytesIO()
             image.save(buffer, format="PNG")
-        doc_id = sha256_file(path)
+        doc_id = doc_id or sha256_file(path)
         page_image = PageImage(doc_id=doc_id, index=0, image_bytes=buffer.getvalue(), dpi=self.dpi)
         run = await self.engine.run(
             [page_image],
@@ -194,12 +195,13 @@ class OcrRouter:
         postprocessor: Postprocessor | None = None,
         on_event: EventSink | None = None,
         token: CancellationToken | None = None,
+        doc_id: str | None = None,
     ) -> ExtractedDoc:
         from PIL import Image
 
         page_count = len(paths)
         indexes = ranges.resolve(page_count) if ranges is not None else list(range(page_count))
-        doc_id = _hash_files(paths)
+        doc_id = doc_id or sha256_image_set(paths)
         images: list[PageImage] = []
         for index in indexes:
             with Image.open(paths[index]) as image:
@@ -228,15 +230,3 @@ class OcrRouter:
             page_count=page_count,
             pages=pages,
         )
-
-
-def _hash_files(paths: list[Path]) -> str:
-    digest = hashlib.sha256()
-    for path in paths:
-        digest.update(path.name.encode("utf-8"))
-        digest.update(b"\0")
-        with path.open("rb") as file:
-            for chunk in iter(lambda: file.read(1024 * 1024), b""):
-                digest.update(chunk)
-        digest.update(b"\0")
-    return digest.hexdigest()

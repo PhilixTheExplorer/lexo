@@ -34,19 +34,13 @@ class RunMixin:
         if mode == "extract" and not self.document.is_pdf:
             QMessageBox.warning(self, "Mode", "Text-layer extraction only works on PDFs.")
             return
-        path = (
-            self.document.work_images
-            if self.document.is_image_set
-            else self.document.ocr_path(self.current)
-        )
+        path = self._ocr_input()
         try:
             ranges = PageRanges.parse(self.pages_field.text()) if self.pages_field.text() else None
         except ValueError as exc:
             QMessageBox.warning(self, "Pages", str(exc))
             return
         self.token = CancellationToken()
-        # Google Docs OCR mode always re-OCRs the selected pages (that is what the user
-        # picked it for); force_ocr is ignored on the extract path.
         self.worker = ProcessWorker(
             self.service,
             path,
@@ -54,6 +48,8 @@ class RunMixin:
             ranges,
             self.token,
             force_ocr=True,
+            checkpoint=self.ocr_checkpoint,
+            reprocess=self.reprocess_ocr.isChecked(),
         )
         self.worker.event.connect(self._on_event)
         self.worker.done.connect(self._process_done)
@@ -89,10 +85,8 @@ class RunMixin:
             message = f"Processed {self.run_done + self.run_failed}/{self.run_total} page(s)"
         elif isinstance(event, PageCompleted):
             self.run_done += 1
-            # Show the page's result as it lands, instead of only after the whole
-            # run finishes. A fresh OCR result supersedes any prior edit.
+            # Show results as they land while keeping any proofreading edits.
             self.page_texts[event.page_index] = event.text
-            self.edits.pop(event.page_index, None)
             if event.page_index == self.current:
                 self.text.blockSignals(True)
                 self.text.setPlainText(self.effective_text(event.page_index))
@@ -121,7 +115,6 @@ class RunMixin:
         self.doc = self._merge_run_result(self.doc, doc)
         for page in doc.pages:
             self.page_texts[page.index] = page.text
-            self.edits.pop(page.index, None)
             if page.kind == TextKind.FAILED:
                 status = "failed"
             elif page.kind == TextKind.DIGITAL:
@@ -168,7 +161,9 @@ class RunMixin:
         spec = ",".join(str(page.index + 1) for page in failed)
         self.pages_field.setText(spec)
         self.ocr_mode_btn.setChecked(True)
+        self.reprocess_ocr.setChecked(True)
         self.run_process()
+        self.reprocess_ocr.setChecked(False)
 
     def _process_failed(self, message: str) -> None:
         self._finish_worker()
@@ -197,6 +192,8 @@ class RunMixin:
 
     def _process_cancelled(self) -> None:
         self._finish_worker()
+        self._restore_ocr_checkpoint()
+        self.show_page(self.current)
         self.run_progress.setRange(0, 1)
         self.run_progress.setValue(0)
         done = self.run_done + self.run_failed

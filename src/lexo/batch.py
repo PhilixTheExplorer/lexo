@@ -6,6 +6,8 @@ behaviour, OCR, and UTF-8 export live in one place.
 
 from __future__ import annotations
 
+import os
+import tempfile
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from enum import StrEnum
@@ -107,6 +109,7 @@ async def run_batch_ocr(
     cancellation = token or CancellationToken()
     config.output_dir.mkdir(parents=True, exist_ok=True)
     written = skipped = failed = 0
+    checkpoint = config.output_dir / ".lexo-ocr.sqlite3"
 
     for position, source in enumerate(config.sources, start=1):
         cancellation.check()
@@ -147,11 +150,13 @@ async def run_batch_ocr(
                 lang=config.lang,
                 force_ocr=config.force_ocr,
                 token=cancellation,
+                checkpoint=checkpoint,
             )
             if doc.failed_pages:
                 pages = ", ".join(str(page.index + 1) for page in doc.failed_pages)
                 raise RuntimeError(f"OCR failed on page(s): {pages}")
-            output.write_text(service.export(doc, "text"), encoding="utf-8")
+            cancellation.check()
+            _write_output(output, service.export(doc, "text"))
         except (AuthError, Cancelled):
             raise
         except Exception as exc:
@@ -172,3 +177,16 @@ async def run_batch_ocr(
         emit(BatchEvent(position, config.total, source, output, BatchStatus.WRITTEN))
 
     return BatchSummary(written=written, skipped=skipped, failed=failed)
+
+
+def _write_output(output: Path, content: str) -> None:
+    stream = tempfile.NamedTemporaryFile(
+        mode="w", encoding="utf-8", dir=output.parent, delete=False
+    )
+    temporary = Path(stream.name)
+    try:
+        with stream:
+            stream.write(content)
+        os.replace(temporary, output)
+    finally:
+        temporary.unlink(missing_ok=True)

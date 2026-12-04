@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-04
+
+### Added
+
+- Save desktop OCR projects with the prepared PDF or ordered image set, OCR
+  results, proofreading corrections, and the current page.
+- Browse saved projects from the start screen or the Projects menu. Reopen a
+  project or show its folder in your file manager.
+- A bilingual product website with installation guides, workflow documentation,
+  and walkthroughs.
+
+### Changed
+
+- Desktop OCR checkpoints each completed page locally. Rerunning OCR skips
+  completed pages by default, and **Reprocess completed pages** runs them again
+  while keeping proofreading corrections.
+- Batch OCR resumes within unfinished PDFs when rerun with the same output
+  folder and OCR settings. Finished TXT files still skip by default.
+- `Ctrl+S` now saves the desktop project. Use **Save Document Copy** to write
+  the prepared PDF or images to a separate location.
+
 ## [0.4.1] - 2026-07-26
 
 ### Fixed

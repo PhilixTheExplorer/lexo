@@ -122,7 +122,7 @@ const content: Record<Lang, { title: string; h1: string; description: string; le
           },
           {
             q: "Can it process a whole folder of PDFs?",
-            a: "Yes. Batch OCR writes one UTF-8 text file per PDF and skips files already done, so interrupted runs resume.",
+            a: "Yes. Batch OCR writes one UTF-8 text file per PDF. Rerun an interrupted batch with the same output folder and settings to resume unfinished pages.",
             link: ["docs/batch-ocr/", "Batch OCR"],
           },
           {
@@ -131,7 +131,7 @@ const content: Record<Lang, { title: string; h1: string; description: string; le
           },
           {
             q: "Does it change my original PDF?",
-            a: "No. The desktop app edits a working copy. Your original is only replaced if you choose Save.",
+            a: "Edits apply to a working copy. Save Project keeps the prepared pages with your OCR, and Save Document Copy lets you export those pages as a PDF.",
           },
         ],
       },
@@ -242,7 +242,7 @@ const content: Record<Lang, { title: string; h1: string; description: string; le
           },
           {
             q: "PDF Folder တစ်ခုလုံးကို လုပ်ဆောင်နိုင်သလား။",
-            a: "လုပ်ဆောင်နိုင်ပါတယ်။ Batch OCR က PDF တစ်ဖိုင်လျှင် UTF-8 စာသားဖိုင်တစ်ခု ထုတ်ပေးပြီး ရလဒ်ဖိုင် ရှိပြီးသားဆိုရင် ကျော်ပေးပါတယ်။ အလုပ်ရပ်သွားရင် ပြန်စပြီး ကျန်တဲ့ဖိုင်တွေကို ဆက်လုပ်နိုင်ပါတယ်။",
+            a: "လုပ်ဆောင်နိုင်ပါတယ်။ Batch OCR က PDF တစ်ဖိုင်လျှင် UTF-8 စာသားဖိုင်တစ်ခု ထုတ်ပေးပါတယ်။ အလုပ်ရပ်သွားရင် မူလ Output Folder နဲ့ ဆက်တင်တွေအတိုင်း ပြန်လုပ်ပါ။ ကျန်တဲ့ စာမျက်နှာတွေကို ဆက်လုပ်ပေးပါတယ်။",
             link: ["docs/batch-ocr/", "Batch OCR"],
           },
           {
@@ -251,7 +251,7 @@ const content: Record<Lang, { title: string; h1: string; description: string; le
           },
           {
             q: "မူရင်း PDF ကို ပြောင်းလဲသလား။",
-            a: "မပြောင်းပါဘူး။ Desktop app က ပြင်ဆင်ဖို့ ဖန်တီးထားတဲ့ မိတ္တူကိုသာ ပြင်ဆင်ပါတယ်။ Save ကို ရွေးမှသာ မူရင်းကို အစားထိုးပါတယ်။",
+            a: "ပြင်ဆင်ချက်တွေကို မိတ္တူမှာ လုပ်ပါတယ်။ Save Project က ပြင်ဆင်ထားတဲ့ စာမျက်နှာတွေကို OCR ရလဒ်နဲ့အတူ သိမ်းပါတယ်။ Save Document Copy ဖြင့် သီးခြား PDF ထုတ်နိုင်ပါတယ်။",
           },
         ],
       },

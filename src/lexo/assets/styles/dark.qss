@@ -358,11 +358,51 @@ QWidget#ImportContent {
     background: #11151c;
 }
 
-QLabel#WelcomeTitle {
+QLabel#WelcomeTitle,
+QLabel#ProjectsTitle {
     font-size: 28px;
     font-weight: 600;
     color: #f1f5fb;
     background: transparent;
+}
+
+QWidget#ProjectsPanel QPushButton {
+    font-size: 14px;
+    padding: 0 12px;
+}
+
+QWidget#ProjectsPanel QPushButton#OpenProjectButton:enabled {
+    background: #2f6fed;
+    border-color: #6ea3ff;
+    color: #ffffff;
+}
+
+QWidget#ProjectsPanel QPushButton#OpenProjectButton:hover:enabled {
+    background: #3f7eff;
+}
+
+QTreeWidget#ProjectsList {
+    border: 1px solid #2b3340;
+    background: #151a23;
+    alternate-background-color: #181e28;
+    selection-background-color: #244b8f;
+    selection-color: #ffffff;
+}
+
+QTreeWidget#ProjectsList::item {
+    padding: 0 10px;
+}
+
+QTreeWidget#ProjectsList QHeaderView::section {
+    color: #c2cdda;
+    background: #1b2430;
+    border: none;
+    border-bottom: 1px solid #2b3340;
+    padding: 0 10px;
+}
+
+QTreeWidget#ProjectsList QScrollBar:vertical {
+    width: 6px;
 }
 
 QLabel#WelcomeTagline {
@@ -434,6 +474,12 @@ QPushButton#SecondaryButton {
 QPushButton#SecondaryButton:hover {
     background: #243044;
     border-color: #6b7f9f;
+}
+
+QWidget#WelcomeActions QPushButton#PrimaryButton,
+QWidget#WelcomeActions QPushButton#SecondaryButton {
+    font-size: 14px;
+    padding: 0 12px;
 }
 
 QPushButton#RunPanelButton {

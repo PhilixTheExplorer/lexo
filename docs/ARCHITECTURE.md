@@ -6,8 +6,8 @@ user-facing usage lives in the [README](../README.md).
 
 ## Principles
 
-- **Local-first.** Documents and outputs stay on the machine. The only network
-  call is the optional OCR provider, which uses the user's own Google account.
+- **Local-first.** Documents, saved projects, and outputs stay on the machine.
+  Optional OCR uses the user's Google account. Manual update checks contact PyPI.
 - **Desktop-only.** A native PySide6 app and a scriptable CLI are the two faces;
   there is no mobile or web target.
 - **Document-centric.** The unit of work is a document (a PDF, an image, or an
@@ -81,7 +81,8 @@ only through ports, which the driven adapters implement.
 - `export/` - render an extracted document to `text` (default), `markdown`, or
   `jsonl`.
 - `infra/` - the outside world: settings, logging, OS paths (platformdirs),
-  file hashing, Google OAuth, and the keyring-backed `TokenStore`.
+  file hashing, local SQLite OCR checkpoints, Google OAuth, and the
+  keyring-backed `TokenStore`.
 - `services.py` - the application use cases that tie the above together. GUI-free,
   so the CLI and GUI get identical behaviour.
 
@@ -109,7 +110,9 @@ only through ports, which the driven adapters implement.
   The GUI is an editor-style model. Opening a file copies it to a temp working
   copy; every edit (rotate, crop, split, append, extract, remove pages) applies
   to that copy and updates the preview and thumbnails live, while the original is
-  untouched until File > Save / Save As. Edits come from two places: the Tune
+  untouched during editing. **Save Project** keeps a prepared snapshot and
+  **Save Document Copy** writes the prepared pages to a chosen destination.
+  Edits come from two places: the Tune
   dock (apply scope of this page / all pages / selected pages, plus crop-by-drag
   on the preview) and the pages-strip context menu (multi-select, then rotate /
   extract / remove). Two-up spreads are split by dragging a vertical line on the
@@ -138,6 +141,24 @@ flowchart TD
 
 Digital PDF pages use their existing text (instant and lossless); only scanned
 pages are OCR'd. `--force-ocr` overrides for documents with a bad text layer.
+
+### OCR checkpoints
+
+The desktop OCR worker and batch workflow opt in to checkpointing through
+`LexoService`. The checkpoint key includes the document content, document kind,
+provider, effective language, rendering DPI, and forced-OCR setting. The service
+writes the postprocessed page text when a page event arrives, then combines
+stored successes with the new results in the requested page order. Failed pages
+remain eligible for retry. Batch TXT output is replaced atomically after all
+pages succeed.
+
+Desktop corrections have their own records so an OCR retry cannot overwrite
+proofreading. **Save Project** copies the prepared pages into a managed project
+folder with a project-local checkpoint database. The manifest records the
+ordered snapshot and last saved page position and becomes visible in Projects
+after the snapshot is written. Further OCR and corrections write straight to
+the project's database. Desktop checkpoints for loose files live in the app
+data directory, and batch checkpoints live with the output files.
 
 ## OCR provider
 

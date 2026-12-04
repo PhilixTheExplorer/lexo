@@ -7,14 +7,17 @@ means the UI adapters stay thin and behaviour is identical across faces.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from lexo.domain.events import Event
-from lexo.domain.models import ExtractedDoc
+from lexo.domain.models import ExtractedDoc, TextKind
 from lexo.domain.ranges import PageRanges
 from lexo.export import render
+from lexo.infra.hashing import sha256_bytes, sha256_file
+from lexo.infra.ocr_checkpoint import OcrCheckpoint
 from lexo.infra.settings import Settings, load_settings
 from lexo.pdf.pymupdf_toolkit import PyMuPdfToolkit
 from lexo.pipeline.engine import CancellationToken, OcrEngine
@@ -38,6 +41,38 @@ class LexoService:
     def extract(self, path: Path, ranges: PageRanges | None = None) -> ExtractedDoc:
         return TextExtractor(self.toolkit).extract(path, ranges)
 
+    def ocr_checkpoint(
+        self,
+        path: Path | list[Path],
+        database: Path,
+        *,
+        provider: str,
+        lang: str | None = None,
+        force_ocr: bool = False,
+    ) -> OcrCheckpoint:
+        if isinstance(path, list):
+            doc_id = sha256_bytes("".join(sha256_file(image) for image in path).encode("ascii"))
+            count = len(path)
+            kind = "image set"
+        else:
+            kind = "pdf" if path.suffix.lower() == ".pdf" else "image"
+            doc_id = sha256_file(path)
+            count = self.toolkit.page_count(path) if kind == "pdf" else 1
+        key = json.dumps(
+            [
+                1,
+                kind,
+                doc_id,
+                provider,
+                lang or self.settings.ocr_language,
+                self.settings.render_dpi,
+                force_ocr,
+            ]
+        )
+        checkpoint = OcrCheckpoint(database, key, doc_id, count)
+        checkpoint.initialize()
+        return checkpoint
+
     async def ocr(
         self,
         path: Path | list[Path],
@@ -48,6 +83,59 @@ class LexoService:
         ranges: PageRanges | None = None,
         on_event: EventSink | None = None,
         token: CancellationToken | None = None,
+        checkpoint: OcrCheckpoint | Path | None = None,
+        reprocess: bool = False,
+    ) -> ExtractedDoc:
+        if checkpoint is None:
+            return await self._ocr(path, provider, lang, force_ocr, ranges, on_event, token)
+        if isinstance(checkpoint, Path):
+            checkpoint = self.ocr_checkpoint(
+                path, checkpoint, provider=provider, lang=lang, force_ocr=force_ocr
+            )
+        store = checkpoint
+
+        if token is not None:
+            token.check()
+        indexes = (ranges or PageRanges.all_pages()).resolve(checkpoint.page_count)
+        cached = {page.index: page for page in checkpoint.pages() if page.kind != TextKind.FAILED}
+        remaining = [index for index in indexes if reprocess or index not in cached]
+        if not remaining:
+            first = path[0] if isinstance(path, list) and path else path
+            name = first.name if isinstance(first, Path) else "image set"
+            return ExtractedDoc(
+                checkpoint.doc_id, name, checkpoint.page_count, [cached[i] for i in indexes]
+            )
+
+        def record(event: Event) -> None:
+            store.record_event(event)
+            if on_event is not None:
+                on_event(event)
+
+        doc = await self._ocr(
+            path,
+            provider,
+            lang,
+            force_ocr,
+            PageRanges.from_indexes(remaining),
+            record,
+            token,
+            doc_id=checkpoint.doc_id,
+        )
+        checkpoint.save_pages(doc.pages)
+        cached.update((page.index, page) for page in doc.pages)
+        return replace(doc, pages=[cached[i] for i in indexes])
+
+    async def _ocr(
+        self,
+        path: Path | list[Path],
+        provider: str,
+        lang: str | None,
+        force_ocr: bool,
+        ranges: PageRanges | None,
+        on_event: EventSink | None,
+        token: CancellationToken | None,
+        *,
+        doc_id: str | None = None,
     ) -> ExtractedDoc:
         from lexo.providers import get_provider
 
@@ -76,6 +164,7 @@ class LexoService:
                 postprocessor=postprocess,
                 on_event=on_event,
                 token=token,
+                doc_id=doc_id,
             )
         if path.suffix.lower() == ".pdf":
             return await router.process_pdf(
@@ -86,9 +175,15 @@ class LexoService:
                 postprocessor=postprocess,
                 on_event=on_event,
                 token=token,
+                doc_id=doc_id,
             )
         return await router.process_image(
-            path, lang=use_lang, postprocessor=postprocess, on_event=on_event, token=token
+            path,
+            lang=use_lang,
+            postprocessor=postprocess,
+            on_event=on_event,
+            token=token,
+            doc_id=doc_id,
         )
 
     def export(self, doc: ExtractedDoc, fmt: str) -> str:

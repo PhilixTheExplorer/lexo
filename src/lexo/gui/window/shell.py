@@ -23,6 +23,8 @@ from lexo.gui.window.io import DocumentIOMixin
 from lexo.gui.window.run import RunMixin
 from lexo.gui.worker import BatchOcrWorker, ProcessWorker
 from lexo.infra import paths
+from lexo.infra.ocr_checkpoint import OcrCheckpoint
+from lexo.infra.projects import Project
 from lexo.pipeline.engine import CancellationToken
 from lexo.services import LexoService
 
@@ -42,6 +44,9 @@ class MainWindow(QMainWindow, BuildMixin, DocumentIOMixin, EditingMixin, RunMixi
         self.service = LexoService.create()
         self._tmpdir = paths.new_session_tmpdir()
         self.document: WorkingDocument | None = None
+        self.project: Project | None = None
+        self._project_dock_state = None
+        self.ocr_checkpoint: OcrCheckpoint | None = None
         self.page_count = 0
         self.current = 0
         self.page_kinds: dict[int, TextKind] = {}
@@ -235,9 +240,14 @@ class MainWindow(QMainWindow, BuildMixin, DocumentIOMixin, EditingMixin, RunMixi
         answer = QMessageBox.question(
             self,
             "Unsaved changes",
-            "Discard unsaved edits to the current document?",
-            QMessageBox.Discard | QMessageBox.Cancel,
+            "Save changes to the document as a project before closing?",
+            QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel
+            if self.save_act.isEnabled()
+            else QMessageBox.Discard | QMessageBox.Cancel,
+            QMessageBox.Cancel,
         )
+        if answer == QMessageBox.Save:
+            return self.save_project()
         return answer == QMessageBox.Discard
 
     def closeEvent(self, event: Any) -> None:
@@ -317,7 +327,7 @@ class MainWindow(QMainWindow, BuildMixin, DocumentIOMixin, EditingMixin, RunMixi
     def _save_window_state(self) -> None:
         settings = self._settings()
         settings.setValue("window/geometry", self.saveGeometry())
-        settings.setValue("window/state", self.saveState())
+        settings.setValue("window/state", self._project_dock_state or self.saveState())
         settings.setValue("window/splitter", self.work_surface.saveState())
         settings.setValue("workflow/mode", self._selected_mode_value())
         settings.setValue("workflow/export_format", self.format.currentData())
@@ -328,22 +338,26 @@ class MainWindow(QMainWindow, BuildMixin, DocumentIOMixin, EditingMixin, RunMixi
             self.worker is not None or self.batch_worker is not None or self.edit_worker is not None
         )
         is_pdf = self.document.is_pdf if self.document else False
-        editable = has_doc and not busy
+        browsing = self._project_dock_state is not None
+        editable = has_doc and not busy and not browsing
         if hasattr(self, "extract_mode_btn"):
             mode = self._selected_mode_value()
             action_text = "Extract Text" if mode == "extract" else "Run OCR"
             self.run_act.setText(action_text)
         export_text = f"Export {self.format.currentText()}" if hasattr(self, "format") else "Export"
         self.export_act.setText(export_text)
-        self.run_act.setEnabled(has_doc and not busy)
+        self.run_act.setEnabled(editable)
         # Only an OCR/extract run is cancellable; a page edit is not, so the Cancel
         # control tracks the run worker, not the general busy state.
         ocr_busy = self.worker is not None
         self.cancel_act.setEnabled(ocr_busy and not self._cancelling)
         self.cancel_act.setVisible(ocr_busy)
         self.close_act.setEnabled(has_doc and not busy)
+        self.open_act.setEnabled(not busy)
+        self.open_set_act.setEnabled(not busy)
+        self.projects_act.setEnabled(not busy)
         has_failed = self.doc is not None and bool(self.doc.failed_pages)
-        self.retry_failed_act.setEnabled(has_failed and not busy)
+        self.retry_failed_act.setEnabled(has_failed and editable)
         self.retry_failed_act.setVisible(has_failed)
         self.save_act.setEnabled(has_doc and not busy)
         self.save_as_act.setEnabled(has_doc and not busy)
@@ -351,13 +365,14 @@ class MainWindow(QMainWindow, BuildMixin, DocumentIOMixin, EditingMixin, RunMixi
         self.batch_ocr_act.setEnabled(not busy)
         self.extract_mode_btn.setEnabled(not busy)
         self.ocr_mode_btn.setEnabled(not busy)
+        self.reprocess_ocr.setEnabled(editable and self.ocr_mode_btn.isChecked())
         self.pages_field.setEnabled(not busy)
         self.format.setEnabled(not busy)
-        self.prev_act.setEnabled(has_doc and not busy and self.current > 0)
-        self.next_act.setEnabled(has_doc and not busy and self.current < self.page_count - 1)
-        self.zoom_out_act.setEnabled(has_doc and not busy)
-        self.zoom_in_act.setEnabled(has_doc and not busy)
-        self.zoom_fit_act.setEnabled(has_doc and not busy)
+        self.prev_act.setEnabled(editable and self.current > 0)
+        self.next_act.setEnabled(editable and self.current < self.page_count - 1)
+        self.zoom_out_act.setEnabled(editable)
+        self.zoom_in_act.setEnabled(editable)
+        self.zoom_fit_act.setEnabled(editable)
         self.page_input.setEnabled(has_doc and not busy)
         # Page operations (menu + pages-strip context menu) must not start another
         # edit while one is running, or during an OCR run.
@@ -372,6 +387,32 @@ class MainWindow(QMainWindow, BuildMixin, DocumentIOMixin, EditingMixin, RunMixi
             act.setEnabled(editable)
         self.tune.set_state(editable, is_pdf)
         if hasattr(self, "central_stack"):
-            self.central_stack.setCurrentWidget(
-                self.work_surface if has_doc else self.empty_import_panel
+            self.pages_act.setEnabled(not browsing)
+            self.tune_act.setEnabled(not browsing)
+            self.projects_panel.setEnabled(not busy)
+            self.projects_panel.back_button.setText(
+                "Back to Document" if has_doc else "Back to Start"
             )
+            target = self.work_surface if has_doc else self.empty_import_panel
+            self.central_stack.setCurrentWidget(self.projects_panel if browsing else target)
+
+    def show_projects(self) -> None:
+        if not self.projects_act.isEnabled():
+            return
+        self._refresh_projects()
+        if self._project_dock_state is None:
+            self._project_dock_state = self.saveState()
+            self.pages_dock.hide()
+            self.tune_dock.hide()
+        self._refresh()
+        self.projects_panel.project_list.setFocus()
+
+    def _restore_project_docks(self) -> None:
+        if self._project_dock_state is not None:
+            state = self._project_dock_state
+            self._project_dock_state = None
+            self.restoreState(state)
+
+    def leave_projects(self) -> None:
+        self._restore_project_docks()
+        self._refresh()

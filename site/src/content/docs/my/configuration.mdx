@@ -5,7 +5,7 @@ description: OCR ဘာသာစကား၊ Render Resolution၊ Concurrency၊
 lang: my
 group: reference
 order: 3
-updated: 2026-10-22
+updated: 2026-12-04
 ---
 
 LEXO ကို မူလဆက်တင်တွေနဲ့ တိုက်ရိုက် သုံးနိုင်ပါတယ်။ တန်ဖိုးတစ်ခုခု ပြောင်းချင်ရင် environment variable သတ်မှတ်ပါ။ LEXO ကို စတင်လုပ်ဆောင်တဲ့ Folder ထဲမှာ `.env` ဖိုင်တစ်ခု ဖန်တီးပြီး အဲဒီအမည်တွေနဲ့ တန်ဖိုးတွေကို ထည့်ပေးလို့လည်း ရပါတယ်။
@@ -46,13 +46,15 @@ LEXO_CONCURRENCY=2
 မိမိစက်ရှိ Folder အတိအကျကို `lexo info` ဖြင့် ကြည့်ပါ -
 
 ```text
-lexo 0.4.1
+lexo <version>
 data dir:   …
 config dir: …
 ```
 
 - **Config folder** - `credentials.json` ကို ပုံမှန်ထားရတဲ့ နေရာဖြစ်ပါတယ်။
-- **Data folder** - ပြင်ဆင်ဖို့ ဖန်တီးထားတဲ့ မိတ္တူတွေနဲ့ ယာယီဖိုင်တွေကို သိမ်းထားပါတယ်။ အရင်အသုံးပြုခဲ့စဉ်က ကျန်တဲ့ ယာယီဖိုင်တွေကို အက်ပ်ထဲက **Help → Clean Up Temporary Files…** ဖြင့် ဖယ်ရှားနိုင်ပါတယ်။
+- **Data folder** မှာ Desktop Project တွေကို `projects/` အောက်မှာ သိမ်းပါတယ်။ Project အဖြစ် မသိမ်းထားတဲ့ စာရွက်စာတမ်းတွေရဲ့ OCR ရလဒ်တွေကို `ocr-checkpoints.sqlite3` မှာ သိမ်းပါတယ်။
+- **Batch Output Folder** မှာ ထုတ်ယူထားတဲ့ TXT ဖိုင်တွေနဲ့ OCR ရလဒ်တွေပါတဲ့ `.lexo-ocr.sqlite3` ကို သိမ်းပါတယ်။
+- **စနစ်ရဲ့ ယာယီဖိုင်တွဲ** မှာ Desktop အက်ပ်က ပြင်ဆင်ဖို့ ဖန်တီးထားတဲ့ မိတ္တူတွေကို ထားပါတယ်။ ကျန်ခဲ့တဲ့ ယာယီမိတ္တူတွေကို **Help → Clean Up Temporary Files…** ဖြင့် ဖယ်ရှားနိုင်ပါတယ်။
 - **OS keychain** - Google အကောင့်ဝင်ခွင့် token ကို သိမ်းထားပါတယ်။ မိမိကိုယ်တိုင် ဖိုင်တစ်ခုအဖြစ် ကိုင်တွယ်စရာ မလိုပါဘူး။ ဖျက်ဖို့ `lexo logout` ကို သုံးပါ။
 
 Folder တည်နေရာများက OS တစ်ခုချင်း၏ စံနှုန်းကို (`platformdirs` မှတစ်ဆင့်) လိုက်နာပါတယ်။

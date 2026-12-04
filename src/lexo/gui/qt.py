@@ -18,11 +18,13 @@ try:  # PySide6 is optional until the user syncs GUI dependencies.
         Qt,
         QThread,
         QTimer,
+        QUrl,
         Signal,
     )
     from PySide6.QtGui import (
         QAction,
         QColor,
+        QDesktopServices,
         QFont,
         QFontDatabase,
         QIcon,
@@ -46,6 +48,7 @@ try:  # PySide6 is optional until the user syncs GUI dependencies.
         QGridLayout,
         QGroupBox,
         QHBoxLayout,
+        QHeaderView,
         QInputDialog,
         QLabel,
         QLineEdit,
@@ -70,6 +73,8 @@ try:  # PySide6 is optional until the user syncs GUI dependencies.
         QTabWidget,
         QToolBar,
         QToolButton,
+        QTreeWidget,
+        QTreeWidgetItem,
         QVBoxLayout,
         QWidget,
     )
@@ -100,6 +105,7 @@ except ImportError:  # pragma: no cover - depends on optional GUI env
     Signal = _MissingSignal  # type: ignore[assignment]
     QPoint = QRect = QSettings = QSize = QThread = _MissingWidget  # type: ignore[assignment]
     QPropertyAnimation = QTimer = _MissingWidget  # type: ignore[assignment]
+    QDesktopServices = QUrl = _MissingWidget  # type: ignore[assignment]
     QGraphicsOpacityEffect = _MissingWidget  # type: ignore[assignment]
     QAction = QColor = QIcon = QKeySequence = _MissingWidget  # type: ignore[assignment]
     QFont = QFontDatabase = _MissingWidget  # type: ignore[assignment]
@@ -108,6 +114,7 @@ except ImportError:  # pragma: no cover - depends on optional GUI env
     QDialog = QDialogButtonBox = QFileDialog = QFormLayout = _MissingWidget  # type: ignore[assignment]
     QFrame = QGridLayout = QGroupBox = QHBoxLayout = _MissingWidget  # type: ignore[assignment]
     QInputDialog = _MissingWidget  # type: ignore[assignment]
+    QHeaderView = QTreeWidget = QTreeWidgetItem = _MissingWidget  # type: ignore[assignment]
     QLabel = QLineEdit = QListWidget = QListWidgetItem = _MissingWidget  # type: ignore[assignment]
     QMainWindow = QMenu = QMessageBox = QPlainTextEdit = _MissingWidget  # type: ignore[assignment]
     QProgressBar = QProgressDialog = QPushButton = QRadioButton = QSpinBox = _MissingWidget  # type: ignore[assignment]
@@ -127,6 +134,7 @@ __all__ = [
     "QCheckBox",
     "QColor",
     "QComboBox",
+    "QDesktopServices",
     "QDockWidget",
     "QDialog",
     "QDialogButtonBox",
@@ -139,6 +147,7 @@ __all__ = [
     "QGridLayout",
     "QGroupBox",
     "QHBoxLayout",
+    "QHeaderView",
     "QIcon",
     "QInputDialog",
     "QKeySequence",
@@ -176,6 +185,9 @@ __all__ = [
     "QTimer",
     "QToolBar",
     "QToolButton",
+    "QTreeWidget",
+    "QTreeWidgetItem",
+    "QUrl",
     "QVBoxLayout",
     "QWidget",
     "Signal",

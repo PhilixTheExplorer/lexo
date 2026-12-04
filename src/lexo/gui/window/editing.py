@@ -88,6 +88,7 @@ class EditingMixin:
             self.page_count = result.page_count
             assert result.scan is not None
             self._apply_scan_to_model(result.scan)
+        self._advance_ocr_checkpoint()
         keep = min(self.current, self.page_count - 1)
         self.progress.setRange(0, max(1, self.page_count))
         self.progress.setValue(0)
@@ -213,6 +214,7 @@ class EditingMixin:
         # so reordering does not throw away work. order[pos] is the old index now
         # sitting at position pos.
         self._remap_page_state(order)
+        self._advance_ocr_checkpoint(order)
         self.progress.setRange(0, max(1, self.page_count))
         self.progress.setValue(0)
         self._reload_pages(select=None, thumbs=result.thumbs)

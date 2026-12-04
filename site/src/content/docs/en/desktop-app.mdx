@@ -5,7 +5,7 @@ description: "A tour of the LEXO desktop app: the pages strip, preview, text pan
 lang: en
 group: guides
 order: 1
-updated: 2026-10-22
+updated: 2026-12-04
 ---
 
 import Shot from "~/components/Shot.astro";
@@ -25,8 +25,8 @@ The desktop app follows one flow: **open → tune → run → proofread → expo
 
 <Shot
   src={welcome}
-  alt="LEXO welcome screen with buttons to import a PDF or image, select an image set, or batch OCR PDFs."
-  caption="The welcome screen. Its How it works list is the whole workflow in four lines."
+  alt="LEXO welcome screen with actions to import a PDF or image, select an image set, batch OCR PDFs, and browse projects."
+  caption="Import a document or return to a saved project from the welcome screen."
 />
 
 ## Opening documents
@@ -35,7 +35,13 @@ The desktop app follows one flow: **open → tune → run → proofread → expo
 - **Select Image Set** (`Ctrl+Shift+O`) opens several images as one document, one page per image. PNG, JPEG, TIFF, and BMP are supported.
 - **Batch OCR PDFs** (`Ctrl+Alt+O`) runs OCR across many PDFs without opening them. See [Batch OCR](/en/docs/batch-ocr/).
 
-Opening a file copies it to a temporary working copy. Every edit applies to that copy. Your original file is untouched until you choose **File → Save** or **Save As**.
+Opening a file creates a temporary working copy. **File → Save Document Copy…** lets you choose where to write the prepared PDF or images.
+
+## Save and resume a project
+
+Choose **File → Save Project** (`Ctrl+S`) to save the prepared PDF or ordered image set, completed OCR, proofreading corrections, and the current page. Reopen it from **Projects** on the start screen or **Projects → Browse Projects** in the menu bar. The list shows when you last saved each project. **Show in Folder** opens the selected project's storage location.
+
+Run OCR again to process the remaining pages. OCR results and corrections for a saved project are written as you work. Choose **Save Project** again to keep changes to the prepared document or save your new page position. **Reprocess completed pages** runs OCR again on the selected range and keeps your proofreading corrections.
 
 ## The window
 
@@ -117,7 +123,7 @@ Edits run in the background with a busy indicator, so the window stays responsiv
 | Open PDF or image | `Ctrl+O` |
 | Open image set | `Ctrl+Shift+O` |
 | Batch OCR PDFs | `Ctrl+Alt+O` |
-| Save / Save As | `Ctrl+S` / `Ctrl+Shift+S` |
+| Save Project / Save Document Copy | `Ctrl+S` / `Ctrl+Shift+S` |
 | Export text | `Ctrl+E` |
 | Close document | `Ctrl+W` |
 | Run / Cancel | `Ctrl+R` / `Esc` |

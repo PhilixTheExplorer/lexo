@@ -4,7 +4,7 @@ This is the GUI's document model, kept free of Qt so it can be reasoned about
 and tested on its own. Opening a file copies it into a private temp directory;
 every edit (rotate, crop, split, append, extract, remove) is applied to that
 working copy through the `PdfToolkit` (PDFs) or Pillow (images), so the original
-file on disk is untouched until `save`. Editing methods raise on failure and
+file on disk is left in place. Editing methods raise on failure and
 return whether the edit was *structural* (changed page count or order), which
 the UI uses to decide how much to rebuild.
 """
@@ -165,19 +165,18 @@ class WorkingDocument:
 
     # saving
 
-    def save(self, target: Path | None = None) -> None:
-        """Overwrite the source (target None) or write a copy to `target`."""
-        work = self.work_path or self.work_images[0]
-        dest = target or self.source
-        shutil.copyfile(work, dest)
-        if target is not None:
-            self.source = target
-        self.dirty = False
+    def project_sources(self) -> list[tuple[Path, str]]:
+        if self.is_pdf:
+            assert self.work_path is not None
+            return [(self.work_path, self.source.name)]
+        return [(image, _display_name(image)) for image in self.work_images]
+
+    def save_copy(self, target: Path) -> None:
+        shutil.copyfile(self.work_path or self.work_images[0], target)
 
     def save_images(self, folder: Path) -> None:
         for src in self.work_images:
             shutil.copyfile(src, folder / _display_name(src))
-        self.dirty = False
 
     def cleanup(self) -> None:
         shutil.rmtree(self.workdir, ignore_errors=True)
