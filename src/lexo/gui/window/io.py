@@ -76,6 +76,9 @@ class DocumentIOMixin:
         self.page_status.clear()
         self.page_texts.clear()
         self.edits.clear()
+        self.original_ocr.clear()
+        self.reviewed.clear()
+        self.find_undo.clear()
         self._thumb_base.clear()
         self.tune.reset_crop()
         self.tune.reset_split()
@@ -96,7 +99,12 @@ class DocumentIOMixin:
         self._refresh()
 
     def _refresh_projects(self) -> None:
-        self.projects_panel.set_projects(list_projects())
+        self.projects_panel.set_projects(
+            [
+                (project, project.reviewed_count(self.service.settings))
+                for project in list_projects()
+            ]
+        )
 
     def open_project(self, project: Project) -> None:
         if not self.open_act.isEnabled() or not self._confirm_discard():
@@ -136,6 +144,9 @@ class DocumentIOMixin:
         self.doc = None
         self.edits.clear()
         self.page_texts.clear()
+        self.original_ocr.clear()
+        self.reviewed.clear()
+        self.find_undo.clear()
         self.page_count = document.page_count
         self._apply_scan_to_model(scan)
         if previous is not None:
@@ -196,38 +207,56 @@ class DocumentIOMixin:
         try:
             pages = checkpoint.pages()
             self.edits.update(checkpoint.edits())
+            self.original_ocr.update(checkpoint.originals())
+            reviews = checkpoint.reviews()
         except (OSError, sqlite3.Error) as exc:
             self._checkpoint_error(exc)
             return 0
         if pages:
-            self.ocr_mode_btn.setChecked(True)
+            if any(page.kind != TextKind.DIGITAL for page in pages):
+                self.ocr_mode_btn.setChecked(True)
             self.doc = self._merge_run_result(
                 self.doc,
                 ExtractedDoc(checkpoint.doc_id, self.document.source.name, self.page_count, pages),
             )
             for page in pages:
-                self.page_texts[page.index] = page.text
-                self._set_page_status(
-                    page.index, "failed" if page.kind == TextKind.FAILED else "done"
-                )
+                if page.kind != TextKind.FAILED:
+                    self.page_texts[page.index] = page.text
+                status = {
+                    TextKind.FAILED: "failed",
+                    TextKind.DIGITAL: "text",
+                }.get(page.kind, "done")
+                self._set_page_status(page.index, status)
+        self.reviewed.update(
+            (index, text)
+            for index, text in reviews.items()
+            if index < self.page_count
+            and (index in self.page_texts or index in self.edits)
+            and text == self.effective_text(index)
+        )
         return sum(page.kind != TextKind.FAILED for page in pages)
 
     def _advance_ocr_checkpoint(self, order: list[int] | None = None) -> None:
+        self.find_undo.clear()
         previous = self.ocr_checkpoint
         self._bind_ocr_checkpoint()
         checkpoint = self.ocr_checkpoint
         if checkpoint is None or checkpoint == previous:
             return
         try:
-            if previous is not None and order is not None:
-                positions = {old: new for new, old in enumerate(order)}
-                checkpoint.save_pages(
-                    [replace(page, index=positions[page.index]) for page in previous.pages()]
-                )
-                if self.doc is not None:
-                    self.doc = replace(self.doc, doc_id=checkpoint.doc_id)
-            for index, correction in self.edits.items():
-                checkpoint.save_edit(index, correction)
+            checkpoint.save_originals(self.original_ocr)
+            if self.doc is not None:
+                positions = {old: new for new, old in enumerate(order)} if order else None
+                if previous is not None:
+                    checkpoint.save_pages(
+                        [
+                            replace(page, index=positions[page.index]) if positions else page
+                            for page in previous.pages()
+                        ]
+                    )
+                self.doc = replace(self.doc, doc_id=checkpoint.doc_id)
+            checkpoint.save_edits(dict(self.edits))
+            checkpoint.save_reviews(self.reviewed)
         except (OSError, sqlite3.Error) as exc:
             self._checkpoint_error(exc)
 
@@ -365,9 +394,7 @@ class DocumentIOMixin:
             self.preview.set_image(pixmap)
             # set_image clears the crop box; redraw it so it survives navigation.
             self._sync_crop_to_preview()
-        self.text.blockSignals(True)
-        self.text.setPlainText(self.effective_text(self.current))
-        self.text.blockSignals(False)
+        self._show_working_text()
         self.page_input.blockSignals(True)
         self.page_input.setText(str(self.current + 1))
         self.page_input.blockSignals(False)
@@ -452,24 +479,51 @@ class DocumentIOMixin:
     # proofread text
 
     def _capture_edit(self) -> None:
-        # Fires on every keystroke (textChanged); keeps the current page's edit
-        # in sync. Programmatic setPlainText in show_page blocks signals, so this
-        # only ever runs for genuine user edits on the page in view.
-        self._save_current_text()
-
-    def _save_current_text(self) -> None:
         if self.page_count:
-            text = self.text.toPlainText()
-            correction = text if text != self.page_texts.get(self.current, "") else None
-            if correction == self.edits.get(self.current):
-                return
-            if correction is not None:
-                self.edits[self.current] = correction
+            self._apply_corrections({self.current: self.text.toPlainText()})
+
+    def _show_working_text(self) -> None:
+        self.text.setPlaceholderText(
+            "Type a correction here."
+            if self.current in self.original_ocr or self.current in self.edits
+            else self.text_intro
+        )
+        blocked = self.text.blockSignals(True)
+        self.text.setPlainText(self.effective_text(self.current))
+        self.text.blockSignals(blocked)
+
+    def _apply_corrections(
+        self, texts: dict[int, str], *, restored_reviews: dict[int, str] | None = None
+    ) -> None:
+        changes = {
+            index: text if text != self.page_texts.get(index, "") else None
+            for index, text in texts.items()
+            if text != self.effective_text(index)
+        }
+        if not changes:
+            return
+        if self.ocr_checkpoint is not None:
+            try:
+                self.ocr_checkpoint.save_edits(changes, restored_reviews=restored_reviews)
+            except (OSError, sqlite3.Error) as exc:
+                self._checkpoint_error(exc)
+        for index, text in changes.items():
+            if text is not None:
+                self.edits[index] = text
             else:
-                self.edits.pop(self.current, None)
+                self.edits.pop(index, None)
+            self.reviewed.pop(index, None)
+        if restored_reviews:
+            self.reviewed.update(restored_reviews)
+        self._refresh_review(not self.text.isReadOnly())
+
+    def _accept_page_text(self, index: int, text: str) -> None:
+        self.page_texts[index] = text
+        if index in self.reviewed and self.reviewed[index] != self.effective_text(index):
+            self.reviewed.pop(index)
             if self.ocr_checkpoint is not None:
                 try:
-                    self.ocr_checkpoint.save_edit(self.current, correction)
+                    self.ocr_checkpoint.clear_review(index)
                 except (OSError, sqlite3.Error) as exc:
                     self._checkpoint_error(exc)
 
@@ -490,28 +544,37 @@ class DocumentIOMixin:
         document = self.document
         if document is None or not self.save_act.isEnabled():
             return False
-        self._save_current_text()
         try:
             project = self.project or Project.create(document.source.name, document.kind)
             checkpoint = self._new_ocr_checkpoint(project.database)
             previous = self.ocr_checkpoint
             if previous != checkpoint:
+                checkpoint.save_originals(self.original_ocr)
                 if previous is not None and previous.doc_id == checkpoint.doc_id:
                     checkpoint.save_pages(previous.pages())
                 elif self.doc is not None and self.doc.doc_id == checkpoint.doc_id:
                     checkpoint.save_pages(
                         [
-                            page
+                            replace(
+                                page,
+                                text=self.page_texts[page.index],
+                                kind=TextKind.SCANNED,
+                                error=None,
+                            )
+                            if page.index in self.original_ocr and page.index in self.page_texts
+                            else page
                             for page in self.doc.pages
-                            if page.kind in (TextKind.SCANNED, TextKind.FAILED)
+                            if page.index in self.original_ocr
+                            or page.kind in (TextKind.DIGITAL, TextKind.FAILED)
                         ]
                     )
-                for index, correction in self.edits.items():
-                    checkpoint.save_edit(index, correction)
+                checkpoint.save_edits(dict(self.edits))
+                checkpoint.save_reviews(self.reviewed)
             self.project = project.save(
                 document.project_sources() if document.dirty or not project.files else None,
                 self.page_count,
                 self.current,
+                ocr_key=checkpoint.key,
             )
         except (OSError, sqlite3.Error, ValueError) as exc:
             QMessageBox.critical(self, "Save project failed", str(exc))
@@ -553,7 +616,6 @@ class DocumentIOMixin:
         self.notify(f"Saved {Path(out).name}")
 
     def export_current(self) -> None:
-        self._save_current_text()
         doc = self.assembled_doc()
         if doc is None:
             QMessageBox.information(self, "Export", "Run extraction or OCR first.")
@@ -575,9 +637,15 @@ class DocumentIOMixin:
     def assembled_doc(self) -> ExtractedDoc | None:
         if self.doc is None:
             return None
+        pages = {page.index: page for page in self.doc.pages}
+        for index, text in self.edits.items():
+            if index not in pages:
+                kind = self.page_kinds.get(index, TextKind.UNKNOWN)
+                pages[index] = PageText(index, text, kind)
         return replace(
             self.doc,
             pages=[
-                replace(page, text=self.edits.get(page.index, page.text)) for page in self.doc.pages
+                replace(page, text=self.edits.get(index, self.page_texts.get(index, page.text)))
+                for index, page in sorted(pages.items())
             ],
         )

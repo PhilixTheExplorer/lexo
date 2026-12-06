@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Sequence
 from pathlib import Path
 
 
@@ -16,6 +17,12 @@ def sha256_file(path: Path, *, chunk_size: int = 1 << 20) -> str:
 
 def sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+def ocr_document_id(source: Path | Sequence[Path]) -> str:
+    if isinstance(source, Path):
+        return sha256_file(source)
+    return sha256_bytes("".join(sha256_file(image) for image in source).encode("ascii"))
 
 
 def sha256_image_set(paths: list[Path]) -> str:

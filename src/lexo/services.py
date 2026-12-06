@@ -7,7 +7,6 @@ means the UI adapters stay thin and behaviour is identical across faces.
 
 from __future__ import annotations
 
-import json
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -16,8 +15,8 @@ from lexo.domain.events import Event
 from lexo.domain.models import ExtractedDoc, TextKind
 from lexo.domain.ranges import PageRanges
 from lexo.export import render
-from lexo.infra.hashing import sha256_bytes, sha256_file
-from lexo.infra.ocr_checkpoint import OcrCheckpoint
+from lexo.infra.hashing import ocr_document_id
+from lexo.infra.ocr_checkpoint import OcrCheckpoint, checkpoint_key
 from lexo.infra.settings import Settings, load_settings
 from lexo.pdf.pymupdf_toolkit import PyMuPdfToolkit
 from lexo.pipeline.engine import CancellationToken, OcrEngine
@@ -50,24 +49,20 @@ class LexoService:
         lang: str | None = None,
         force_ocr: bool = False,
     ) -> OcrCheckpoint:
+        doc_id = ocr_document_id(path)
         if isinstance(path, list):
-            doc_id = sha256_bytes("".join(sha256_file(image) for image in path).encode("ascii"))
             count = len(path)
             kind = "image set"
         else:
             kind = "pdf" if path.suffix.lower() == ".pdf" else "image"
-            doc_id = sha256_file(path)
             count = self.toolkit.page_count(path) if kind == "pdf" else 1
-        key = json.dumps(
-            [
-                1,
-                kind,
-                doc_id,
-                provider,
-                lang or self.settings.ocr_language,
-                self.settings.render_dpi,
-                force_ocr,
-            ]
+        key = checkpoint_key(
+            kind,
+            doc_id,
+            provider,
+            lang or self.settings.ocr_language,
+            self.settings.render_dpi,
+            force_ocr,
         )
         checkpoint = OcrCheckpoint(database, key, doc_id, count)
         checkpoint.initialize()
@@ -97,7 +92,11 @@ class LexoService:
         if token is not None:
             token.check()
         indexes = (ranges or PageRanges.all_pages()).resolve(checkpoint.page_count)
-        cached = {page.index: page for page in checkpoint.pages() if page.kind != TextKind.FAILED}
+        cached = {
+            page.index: page
+            for page in checkpoint.pages()
+            if page.kind != TextKind.FAILED and not (force_ocr and page.kind == TextKind.DIGITAL)
+        }
         remaining = [index for index in indexes if reprocess or index not in cached]
         if not remaining:
             first = path[0] if isinstance(path, list) and path else path

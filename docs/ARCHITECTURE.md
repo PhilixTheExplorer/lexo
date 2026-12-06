@@ -7,7 +7,8 @@ user-facing usage lives in the [README](../README.md).
 ## Principles
 
 - **Local-first.** Documents, saved projects, and outputs stay on the machine.
-  Optional OCR uses the user's Google account. Manual update checks contact PyPI.
+  Optional OCR uses the user's Google account. Manual and opt-in startup update
+  checks contact PyPI.
 - **Desktop-only.** A native PySide6 app and a scriptable CLI are the two faces;
   there is no mobile or web target.
 - **Document-centric.** The unit of work is a document (a PDF, an image, or an

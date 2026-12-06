@@ -74,7 +74,7 @@ class ProjectsPanel(QWidget):
         self.project_list.setRootIsDecorated(False)
         self.project_list.setAlternatingRowColors(True)
         self.project_list.setUniformRowHeights(True)
-        self.project_list.setHeaderLabels(["Project", "Pages", "Last saved"])
+        self.project_list.setHeaderLabels(["Project", "Reviewed", "Last saved"])
         self.project_list.headerItem().setTextAlignment(1, Qt.AlignCenter)
         self.project_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         header = self.project_list.header()
@@ -110,12 +110,13 @@ class ProjectsPanel(QWidget):
         self.heading.setDirection(direction)
         super().resizeEvent(event)
 
-    def set_projects(self, projects: list[Project]) -> None:
+    def set_projects(self, projects: list[tuple[Project, int | None]]) -> None:
         selected = self._selected()
         self.project_list.clear()
-        for project in projects:
+        for project, count in projects:
             saved = datetime.fromtimestamp(project.last_saved).strftime("%d %b %Y, %H:%M")
-            item = QTreeWidgetItem([project.name, str(project.page_count), saved])
+            progress = f"{count} of {project.page_count}" if count is not None else "Unavailable"
+            item = QTreeWidgetItem([project.name, progress, saved])
             item.setSizeHint(0, QSize(0, self.CONTROL_HEIGHT))
             item.setTextAlignment(1, Qt.AlignCenter)
             item.setToolTip(0, project.name)

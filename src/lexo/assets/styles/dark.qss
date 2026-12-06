@@ -270,22 +270,27 @@ QListWidget::item:focus {
     outline: none;
 }
 
-QWidget#PreviewPane {
+QWidget#PreviewPane,
+QScrollArea#DocumentPreview {
     background: #202124;
     border: none;
-    border-left: 1px solid #2d3745;
-    border-right: 1px solid #2d3745;
     border-radius: 0;
 }
 
 QPlainTextEdit#TextPreview {
-    border-left: 1px solid #2d3745;
-    border-right: 1px solid #2d3745;
+    border: none;
+    padding: 4px 8px;
+    font-size: 14px;
+}
+
+QPlainTextEdit#ProofreadComparisonText {
+    border: 1px solid #2d3745;
+    border-radius: 4px;
+    padding: 4px;
 }
 
 QWidget#PaneHeader {
     background: #11151c;
-    border-bottom: 1px solid #2d3745;
 }
 
 QLabel#Toast {
@@ -303,9 +308,73 @@ QLabel#TextPaneTitle {
     font-weight: 600;
 }
 
-QToolButton#CopyTextButton {
-    padding: 3px 10px;
-    border-radius: 6px;
+QToolButton#PaneIconButton {
+    padding: 0;
+    background: transparent;
+    border-color: transparent;
+}
+
+QToolButton#PaneIconButton:enabled:hover {
+    background: #233044;
+}
+
+QToolButton#PaneIconButton:enabled:focus {
+    border-color: #5f7fb3;
+}
+
+QToolButton#PaneIconButton:enabled:pressed {
+    background: #324c6a;
+}
+QLabel#ReviewStatus {
+    color: #aebbc9;
+    font-weight: 600;
+}
+
+QLabel#ReviewStatus[tone="unreviewed"],
+QLabel#ReviewIssue {
+    color: #efbe72;
+}
+
+QLabel#ReviewStatus[tone="reviewed"] {
+    color: #7bd88f;
+}
+
+QLabel#ReviewStatus[tone="failed"] {
+    color: #ff8f8f;
+}
+
+QWidget#ReviewFooter {
+    background: #181e27;
+}
+
+QLabel#ReviewProgressLabel {
+    color: #b9c6d5;
+}
+
+QProgressBar#ReviewProgressBar {
+    border: none;
+    border-radius: 2px;
+    background: #303e51;
+    min-height: 4px;
+    max-height: 4px;
+}
+
+QProgressBar#ReviewProgressBar::chunk {
+    background: #6ea3ff;
+    border-radius: 2px;
+    margin: 0;
+}
+
+QPushButton#ReviewNextButton:enabled {
+    background: #263a52;
+    border-color: #486789;
+    font-weight: 600;
+}
+
+QPushButton#ReviewNextButton:enabled:hover,
+QPushButton#ReviewNextButton:focus {
+    background: #324c6a;
+    border-color: #85b1ed;
 }
 
 QScrollBar:vertical,
@@ -427,6 +496,16 @@ QLabel#WelcomeSetup {
     font-size: 12px;
     color: #667283;
     background: transparent;
+}
+
+QWidget#WelcomeUpdate {
+    background: #192636;
+    border: 1px solid #384c63;
+    border-radius: 8px;
+}
+
+QWidget#WelcomeUpdate QLabel {
+    color: #dce9f8;
 }
 
 QPushButton,

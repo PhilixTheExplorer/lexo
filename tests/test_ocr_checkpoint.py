@@ -1,13 +1,16 @@
 import asyncio
+import sqlite3
 from collections.abc import Callable
+from contextlib import closing
 from pathlib import Path
 
 import pytest
 
 from lexo.batch import BatchOcrConfig, run_batch_ocr
 from lexo.domain.events import Event, PageCompleted
-from lexo.domain.models import OcrResult, PageImage
+from lexo.domain.models import OcrResult, PageImage, PageText, TextKind
 from lexo.domain.ranges import PageRanges
+from lexo.infra.ocr_checkpoint import OcrCheckpoint
 from lexo.infra.settings import Settings
 from lexo.pdf.pymupdf_toolkit import PyMuPdfToolkit
 from lexo.pipeline.engine import CancellationToken, Cancelled
@@ -29,6 +32,22 @@ class RecordingProvider:
         if image.index == self.fail_at:
             raise ValueError("OCR unavailable")
         return OcrResult(f"OCR page {image.index + 1}")
+
+
+def test_existing_checkpoint_keeps_original_ocr_after_upgrade(tmp_path: Path) -> None:
+    path = tmp_path / "ocr.sqlite3"
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute(
+            "CREATE TABLE ocr_pages (run TEXT, page INTEGER, kind TEXT, text TEXT, error TEXT, "
+            "PRIMARY KEY (run, page))"
+        )
+        db.execute("INSERT INTO ocr_pages VALUES ('run', 0, 'scanned', '', NULL)")
+    checkpoint = OcrCheckpoint(path, "run", "doc", 1)
+    checkpoint.initialize()
+    checkpoint.save_pages([PageText(0, "New OCR", TextKind.SCANNED)])
+    checkpoint.initialize()
+    assert checkpoint.originals() == {0: ""}
+    assert checkpoint.pages()[0].text == "New OCR"
 
 
 def test_cancel_and_reopen_ocr(

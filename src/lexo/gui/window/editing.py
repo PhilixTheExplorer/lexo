@@ -85,6 +85,8 @@ class EditingMixin:
             self.doc = None
             self.page_texts.clear()
             self.edits.clear()
+            self.original_ocr.clear()
+            self.reviewed.clear()
             self.page_count = result.page_count
             assert result.scan is not None
             self._apply_scan_to_model(result.scan)
@@ -246,6 +248,8 @@ class EditingMixin:
 
         self.page_texts = follow(self.page_texts)  # type: ignore[assignment]
         self.edits = follow(self.edits)  # type: ignore[assignment]
+        self.original_ocr = follow(self.original_ocr)  # type: ignore[assignment]
+        self.reviewed = follow(self.reviewed)  # type: ignore[assignment]
         self.page_status = follow(self.page_status)  # type: ignore[assignment]
         self.page_kinds = follow(self.page_kinds)  # type: ignore[assignment]
         if self.doc is not None:

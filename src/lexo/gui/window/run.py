@@ -6,6 +6,7 @@ into page-status and progress updates.
 
 from __future__ import annotations
 
+import sqlite3
 from dataclasses import replace
 
 from lexo.domain.events import (
@@ -29,7 +30,6 @@ class RunMixin:
             return
         if self.edit_worker is not None:
             return
-        self._save_current_text()
         mode = self._selected_mode_value()
         if mode == "extract" and not self.document.is_pdf:
             QMessageBox.warning(self, "Mode", "Text-layer extraction only works on PDFs.")
@@ -86,11 +86,10 @@ class RunMixin:
         elif isinstance(event, PageCompleted):
             self.run_done += 1
             # Show results as they land while keeping any proofreading edits.
-            self.page_texts[event.page_index] = event.text
+            self.original_ocr.setdefault(event.page_index, event.text)
+            self._accept_page_text(event.page_index, event.text)
             if event.page_index == self.current:
-                self.text.blockSignals(True)
-                self.text.setPlainText(self.effective_text(event.page_index))
-                self.text.blockSignals(False)
+                self._show_working_text()
             self._set_page_status(event.page_index, "done")
             message = f"Processed {self.run_done + self.run_failed}/{self.run_total} page(s)"
         elif isinstance(event, PageFailed):
@@ -110,17 +109,37 @@ class RunMixin:
         if message is not None:
             self.status.showMessage(message)
             self.run_progress_label.setText(message)
+        if isinstance(event, (PageCompleted, PageFailed)) and event.page_index == self.current:
+            self._refresh_review(False)
 
     def _process_done(self, doc: ExtractedDoc) -> None:
+        extracting = self.worker is not None and self.worker.mode == "extract"
+        if extracting and self.ocr_checkpoint is not None:
+            try:
+                self.ocr_checkpoint.save_pages(
+                    [
+                        page
+                        for page in doc.pages
+                        if page.kind == TextKind.DIGITAL and page.index not in self.original_ocr
+                    ]
+                )
+            except (OSError, sqlite3.Error) as exc:
+                self._checkpoint_error(exc)
         self.doc = self._merge_run_result(self.doc, doc)
         for page in doc.pages:
-            self.page_texts[page.index] = page.text
             if page.kind == TextKind.FAILED:
                 status = "failed"
+            elif extracting and page.index in self.original_ocr:
+                continue
             elif page.kind == TextKind.DIGITAL:
                 status = "text"
+                self._accept_page_text(page.index, page.text)
+            elif extracting:
+                continue
             else:
                 status = "done"
+                self.original_ocr.setdefault(page.index, page.text)
+                self._accept_page_text(page.index, page.text)
             self._set_page_status(page.index, status)
         self._finish_worker()
         self.show_page(self.current)

@@ -78,6 +78,12 @@ python -m pip install lexo
 Everything is included in the one install. There are no separate system
 dependencies to set up.
 
+By default, the desktop app checks PyPI after launch, at most once every 24
+hours. When a newer release is available, the start screen shows **View update**
+and **Dismiss**. Turn automatic checks off with **Help → Automatically check
+for updates**, or check immediately with **Help → Check for Updates**. Install
+updates with the same tool you used to install Lexo.
+
 ## Quick start
 
 For the desktop workflow, launch the app, open a document, choose text extraction
@@ -113,16 +119,42 @@ Run `lexo --help` (or `lexo pdf --help`) for the full command list.
 
 ## Resume desktop OCR
 
-Use **File → Save Project** (`Ctrl+S`) to save the prepared pages, recognized
-text, proofreading corrections, and your current page. Close the document and
+Use **File → Save Project** (`Ctrl+S`) to save the prepared pages, original and
+latest OCR, corrections, review status, and your current page. Close the document and
 open it again from the start screen's **Projects** button or the menu bar's
 **Projects → Browse Projects**. Saved projects contain a copy of the prepared
 PDF or image set, including its page order.
+
+Choose **Pages to run** at the top of the **Run** tab. Enter a range such as
+`1-3,7`, choose **All**, **Odd**, or **Even**, or leave the field blank for all
+pages.
 
 Run Google Docs OCR again to process the remaining pages. New OCR results and
 corrections are saved as you work. Use **Save Project** again after changing the
 prepared pages or to save a new reading position. **Reprocess completed pages**
 runs OCR again on the selected range while keeping your corrections.
+
+The text pane and the **Reviewed** column in Projects show how many pages you
+have reviewed out of the project total. Use **Review & next** in the text pane
+to mark the current page and advance. The **Review** menu also offers
+**Next unreviewed** and **Mark reviewed** separately. Changing a page's working
+text puts it back in the queue. The text pane flags empty OCR and missing
+expected script when Lexo can check it. **Review → Compare OCR** shows the first
+available OCR result alongside your working text. After a rerun changes the
+result, use the source selector to view **Latest OCR**.
+
+Use **Review → Find & Replace** (`Ctrl+H`) to search the document's working text.
+**Find and Preview** lists matching pages and shows the before-and-after text.
+Use **Previous match** and **Next match** (`Shift+F3` and `F3`) to step through
+occurrences. **Replace Match** applies just the selected occurrence and
+advances to the next one. **Go to Match** selects it in the text pane, and
+**Replace All** applies the full preview. **Undo Replace**, available in the
+dialog and the **Review** menu, restores the last replacement and its review
+status while the document is open.
+
+Use **Expand proofreading pane** in the text toolbar or **View** menu for more
+room to read and edit. Restore it to bring back the page preview. **Find and
+Replace** and **Compare OCR** can also be maximized from their title bars.
 
 Projects live in the `projects` folder in the Lexo data directory shown by
 `lexo info`. Select a project and click **Show in Folder** to open its location.

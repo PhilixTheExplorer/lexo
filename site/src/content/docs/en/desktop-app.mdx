@@ -5,7 +5,7 @@ description: "A tour of the LEXO desktop app: the pages strip, preview, text pan
 lang: en
 group: guides
 order: 1
-updated: 2026-12-04
+updated: 2026-12-06
 ---
 
 import Shot from "~/components/Shot.astro";
@@ -60,6 +60,8 @@ Both side panels can be resized, closed, and reopened from the **View** menu.
 
 ## Run tab
 
+Use **Pages to run** to enter a range such as `1-3,7,10-` or choose **All**, **Odd**, or **Even**. Leave the field blank to run all pages.
+
 Choose a mode:
 
 - **Text layer** copies the text a digital PDF already contains. Instant, offline, no account.
@@ -79,6 +81,14 @@ If you aren't signed in when you start OCR, LEXO offers to sign you in and then 
 
 **Export as** sets the format (plain text, Markdown, or JSONL) and **Export** (`Ctrl+E`) saves the file. See [Export formats](/en/docs/export-formats/).
 
+## Proofread OCR results
+
+Use **Review & next** in the text pane to mark a page reviewed and move to the next unreviewed page. The last page in the queue shows **Mark reviewed**. The **Reviewed** column in Projects shows your progress. Editing a reviewed page puts it back in the queue.
+
+- **Review → Compare OCR…** shows the original result beside your working text. After rerunning OCR changes the result, select **Latest OCR** to compare it with the working text.
+- **Review → Find & Replace…** (`Ctrl+H`) previews changes across the document. Step through the matches and use **Replace Match** or **Replace All**. **Undo Replace** restores the last change while the document is open.
+- **View → Expand proofreading pane** gives you more room to read and edit.
+
 ## Edit tab: rotate and crop
 
 **Apply to** sets the scope for every edit on this tab: **This page**, **All pages**, or **Selected pages**.
@@ -96,7 +106,6 @@ Cropping a page that is already cropped insets from the current crop rather than
 
 ## Pages tab
 
-- **Run Pages** limits a run to some pages: type `all`, `odd`, `even`, or a range such as `1-3,7,10-`, or use the quick buttons. Matching thumbnails are selected as you type.
 - **Extract selected to new file…** (`Ctrl+Shift+E`) saves the selected pages as a new PDF.
 - **Remove selected pages** (`Delete`) drops them from the working copy.
 
@@ -141,3 +150,4 @@ On macOS, Qt maps `Ctrl` in these shortcuts to `⌘ Command`.
 - **Account** shows whether you're signed in, and has **Sign in with Google**, **Sign out**, and **Copy Data Folder Path**.
 - **Help → Clean Up Temporary Files…** removes leftover working copies from earlier sessions.
 - **Help → Check for Updates…** compares your version with PyPI.
+- **Help → Automatically check for updates** controls the background PyPI check after launch. It is on by default, and new versions appear on the start screen.

@@ -5,6 +5,7 @@ from __future__ import annotations
 from lexo.gui.qt import (
     QAction,
     QGridLayout,
+    QHBoxLayout,
     QLabel,
     QPushButton,
     QScrollArea,
@@ -13,6 +14,7 @@ from lexo.gui.qt import (
     Qt,
     QVBoxLayout,
     QWidget,
+    Signal,
 )
 from lexo.gui.resources import logo_pixmap
 
@@ -20,6 +22,9 @@ COLUMN_WIDTH = 560
 
 
 class WelcomePanel(QWidget):
+    view_update_requested = Signal()
+    dismiss_update_requested = Signal()
+
     def __init__(
         self,
         open_action: QAction,
@@ -122,6 +127,29 @@ class WelcomePanel(QWidget):
             actions_layout.addWidget(button, index // 2, index % 2)
         layout.addWidget(actions_group, 0, Qt.AlignCenter)
 
+        self.update_notice = QWidget()
+        self.update_notice.setFixedWidth(actions_group.width())
+        notice_layout = QVBoxLayout(self.update_notice)
+        notice_layout.setContentsMargins(0, 12, 0, 0)
+        notice = QWidget()
+        notice.setObjectName("WelcomeUpdate")
+        notice_row = QHBoxLayout(notice)
+        notice_row.setContentsMargins(10, 6, 8, 6)
+        notice_row.setSpacing(6)
+        self.update_text = QLabel()
+        self.update_text.setTextFormat(Qt.PlainText)
+        self.update_text.setWordWrap(True)
+        notice_row.addWidget(self.update_text, 1)
+        self.view_update_button = QPushButton("View update")
+        self.view_update_button.clicked.connect(self.view_update_requested.emit)
+        notice_row.addWidget(self.view_update_button)
+        self.dismiss_update_button = QPushButton("Dismiss")
+        self.dismiss_update_button.clicked.connect(self.dismiss_update_requested.emit)
+        notice_row.addWidget(self.dismiss_update_button)
+        notice_layout.addWidget(notice)
+        self.update_notice.hide()
+        layout.addWidget(self.update_notice, 0, Qt.AlignCenter)
+
         # Below the buttons: how the workflow runs.
         layout.addSpacing(30)
         steps = QLabel(
@@ -155,3 +183,7 @@ class WelcomePanel(QWidget):
         layout.addSpacing(12)
         layout.addWidget(setup, 0, Qt.AlignCenter)
         layout.addStretch(1)
+
+    def set_available_update(self, version: str) -> None:
+        self.update_text.setText(f"Lexo {version} is available" if version else "")
+        self.update_notice.setVisible(bool(version))

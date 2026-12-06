@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-06
+
+### Added
+
+- Proofread saved projects with **Review & next** and **Next unreviewed**.
+  The Projects list shows review progress, and editing a reviewed page puts it
+  back in the queue.
+- Compare working text with the original or latest OCR. The text pane flags
+  empty OCR and missing expected script when it can check for it.
+- Preview find and replace across a document, step through individual matches,
+  replace one match or all matches, and undo the last replacement.
+- Expand the proofreading pane or maximize the Find and Replace and Compare OCR
+  dialogs for more room.
+- The desktop app checks PyPI for updates by default, at most once every 24
+  hours after launch. The start screen shows available versions. Turn off
+  automatic checks from the Help menu and use **Check for Updates** to check
+  manually.
+
+### Changed
+
+- **Pages to run** is now at the top of the **Run** tab.
+
 ## [0.5.0] - 2026-12-04
 
 ### Added

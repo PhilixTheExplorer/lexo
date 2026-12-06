@@ -12,6 +12,9 @@ from pathlib import Path
 from uuid import uuid4
 
 from lexo.infra import paths
+from lexo.infra.hashing import ocr_document_id
+from lexo.infra.ocr_checkpoint import checkpoint_key
+from lexo.infra.settings import Settings
 
 
 def _project_root() -> Path:
@@ -27,6 +30,7 @@ class Project:
     page_count: int = 0
     current_page: int = 0
     last_saved: float = 0
+    ocr_key: str | None = None
 
     @classmethod
     def create(cls, name: str, kind: str) -> Project:
@@ -51,14 +55,60 @@ class Project:
             entry["page_count"],
             entry["current_page"],
             manifest.stat().st_mtime,
+            entry.get("ocr_key"),
         )
 
     @property
     def database(self) -> Path:
         return self.directory / "ocr.sqlite3"
 
+    def reviewed_count(self, settings: Settings) -> int | None:
+        if not self.database.is_file():
+            return 0
+        try:
+            uri = f"{self.database.resolve().as_uri()}?mode=ro"
+            with closing(sqlite3.connect(uri, uri=True)) as db:
+                if not db.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'ocr_reviews'"
+                ).fetchone():
+                    return 0
+                counts: dict[str, int] = dict(
+                    db.execute(
+                        "SELECT review.run, count(*) FROM ocr_reviews AS review "
+                        "LEFT JOIN ocr_edits AS edit ON edit.run = review.run "
+                        "AND edit.page = review.page "
+                        "LEFT JOIN ocr_pages AS page ON page.run = review.run "
+                        "AND page.page = review.page AND page.kind != 'failed' "
+                        "WHERE review.page >= 0 AND review.page < ? "
+                        "AND review.text = coalesce(edit.text, page.text, review.text) "
+                        "GROUP BY review.run",
+                        (self.page_count,),
+                    )
+                )
+            if not counts:
+                return 0
+            sources = self.files[0] if len(self.files) == 1 else self.files
+            # A saved key identifies the revision even when the active OCR settings change.
+            doc_id = json.loads(self.ocr_key)[2] if self.ocr_key else ocr_document_id(sources)
+            kind = (
+                self.kind
+                if self.kind == "pdf"
+                else ("image" if len(self.files) == 1 else "image set")
+            )
+            key = checkpoint_key(
+                kind, doc_id, "google", settings.ocr_language, settings.render_dpi, True
+            )
+            return counts.get(key, 0)
+        except (OSError, sqlite3.Error, ValueError, TypeError, IndexError, KeyError):
+            return None
+
     def save(
-        self, sources: list[tuple[Path, str]] | None, page_count: int, current_page: int
+        self,
+        sources: list[tuple[Path, str]] | None,
+        page_count: int,
+        current_page: int,
+        *,
+        ocr_key: str,
     ) -> Project:
         """Publish a new snapshot only after all prepared pages have been copied."""
         files = self.files
@@ -82,6 +132,7 @@ class Project:
                 "files": [path.relative_to(self.directory).as_posix() for path in files],
                 "page_count": page_count,
                 "current_page": current_page,
+                "ocr_key": ocr_key,
             }
             manifest.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
             published = self.directory / "project.json"
@@ -100,7 +151,9 @@ class Project:
             manifest.unlink(missing_ok=True)
         if snapshot is not None and self.files:
             self._remove_snapshot(self.files[0].parent.parent)
-        return replace(self, files=files, page_count=page_count, current_page=current_page)
+        return replace(
+            self, files=files, page_count=page_count, current_page=current_page, ocr_key=ocr_key
+        )
 
     def _remove_snapshot(self, path: Path) -> None:
         if path.resolve().parent == self.directory.resolve() and path.name.startswith("pages-"):

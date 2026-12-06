@@ -126,7 +126,7 @@ class TunePanel(QWidget):
         self.tabs.addTab(page_tab, "Edit")
 
         pages_tab = QWidget()
-        self.pages_layout_root = QVBoxLayout(pages_tab)
+        pages_tab_layout = QVBoxLayout(pages_tab)
         pages_box = QGroupBox("Pages")
         pages_layout = QVBoxLayout(pages_box)
         extract_btn = QPushButton("Extract selected to new file...")
@@ -140,8 +140,8 @@ class TunePanel(QWidget):
         remove_btn.clicked.connect(self.remove_requested.emit)
         pages_layout.addWidget(extract_btn)
         pages_layout.addWidget(remove_btn)
-        self.pages_layout_root.addWidget(pages_box)
-        self.pages_layout_root.addStretch(1)
+        pages_tab_layout.addWidget(pages_box)
+        pages_tab_layout.addStretch(1)
         self.tabs.addTab(pages_tab, "Pages")
 
         pdf_tab = QWidget()
@@ -194,9 +194,6 @@ class TunePanel(QWidget):
 
     def insert_tab(self, index: int, widget: QWidget, label: str) -> None:
         self.tabs.insertTab(index, widget, label)
-
-    def insert_pages_widget(self, widget: QWidget) -> None:
-        self.pages_layout_root.insertWidget(0, widget)
 
     def crop_margins(self) -> tuple[float, float, float, float]:
         """Trim percentages as (top, bottom, left, right)."""

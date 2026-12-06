@@ -5,12 +5,12 @@ description: Exactly what LEXO does on your computer, what it sends to Google fo
 lang: en
 group: help
 order: 2
-updated: 2026-12-04
+updated: 2026-12-06
 ---
 
 LEXO is **local-first**: your documents stay on your computer unless you choose Google Docs OCR. It is not an offline OCR engine. OCR happens at Google, through your own account.
 
-## Without Google Docs OCR: nothing leaves your machine
+## Local document operations
 
 These never touch the network:
 
@@ -24,7 +24,9 @@ corrections. Batch checkpoint files contain recognized page text. Both are
 stored locally. The [configuration guide](/en/docs/configuration/#where-lexo-keeps-things)
 lists the folders.
 
-The only other network calls are ones you trigger: `lexo check-update` (or **Check for Updates…**) asks PyPI for the latest version number.
+## Update checks
+
+By default, the desktop app asks PyPI for the latest version after launch, at most once every 24 hours. This request contains no document or OCR data. Turn it off with **Help → Automatically check for updates**. **Help → Check for Updates…** and `lexo check-update` run a manual check.
 
 ## With Google Docs OCR: what is sent, and where
 

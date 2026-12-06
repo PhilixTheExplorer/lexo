@@ -6,6 +6,7 @@ import json
 from dataclasses import dataclass
 from typing import Any, Protocol
 from urllib.error import HTTPError, URLError
+from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 from packaging.version import InvalidVersion, Version
@@ -66,7 +67,7 @@ def check_update_available(
     return UpdateStatus(
         current_version=current_version,
         latest_version=latest_version,
-        update_available=_is_newer(latest_version, current_version),
+        update_available=is_newer_version(latest_version, current_version),
         package_url=PYPI_PROJECT_URL.format(package=package_name),
     )
 
@@ -83,7 +84,11 @@ def _latest_version(payload: Any) -> str:
     return version
 
 
-def _is_newer(candidate: str, current: str) -> bool:
+def release_url(version: str) -> str:
+    return f"{PYPI_PROJECT_URL.format(package=DEFAULT_PACKAGE_NAME)}{quote(version, safe='')}/"
+
+
+def is_newer_version(candidate: str, current: str = __version__) -> bool:
     try:
         return Version(candidate) > Version(current)
     except InvalidVersion:

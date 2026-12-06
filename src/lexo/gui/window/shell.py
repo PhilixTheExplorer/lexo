@@ -20,7 +20,9 @@ from lexo.gui.window.batch import BatchMixin
 from lexo.gui.window.build import BuildMixin
 from lexo.gui.window.editing import EditingMixin
 from lexo.gui.window.io import DocumentIOMixin
+from lexo.gui.window.proofreading import ProofreadingMixin, ReplacementChange
 from lexo.gui.window.run import RunMixin
+from lexo.gui.window.updates import UpdateMixin
 from lexo.gui.worker import BatchOcrWorker, ProcessWorker
 from lexo.infra import paths
 from lexo.infra.ocr_checkpoint import OcrCheckpoint
@@ -38,7 +40,16 @@ def _format_bytes(size: int) -> str:
     return f"{value:.1f} GB"
 
 
-class MainWindow(QMainWindow, BuildMixin, DocumentIOMixin, EditingMixin, RunMixin, BatchMixin):
+class MainWindow(
+    QMainWindow,
+    BuildMixin,
+    DocumentIOMixin,
+    EditingMixin,
+    RunMixin,
+    BatchMixin,
+    ProofreadingMixin,
+    UpdateMixin,
+):
     def __init__(self) -> None:
         super().__init__()
         self.service = LexoService.create()
@@ -46,6 +57,7 @@ class MainWindow(QMainWindow, BuildMixin, DocumentIOMixin, EditingMixin, RunMixi
         self.document: WorkingDocument | None = None
         self.project: Project | None = None
         self._project_dock_state = None
+        self._split_before_expansion = None
         self.ocr_checkpoint: OcrCheckpoint | None = None
         self.page_count = 0
         self.current = 0
@@ -53,6 +65,9 @@ class MainWindow(QMainWindow, BuildMixin, DocumentIOMixin, EditingMixin, RunMixi
         self.page_status: dict[int, str] = {}
         self.page_texts: dict[int, str] = {}
         self.edits: dict[int, str] = {}
+        self.original_ocr: dict[int, str] = {}
+        self.reviewed: dict[int, str] = {}
+        self.find_undo: list[ReplacementChange] = []
         self._thumb_base: dict[int, QPixmap] = {}  # base thumbnails for status badges
         self.doc: ExtractedDoc | None = None  # last extract/OCR result
         self.worker: ProcessWorker | None = None
@@ -85,6 +100,7 @@ class MainWindow(QMainWindow, BuildMixin, DocumentIOMixin, EditingMixin, RunMixi
         self._update_title()
         self._refresh_account()
         self._refresh()
+        self._initialize_update_checks()
 
     # account / help
 
@@ -124,36 +140,6 @@ class MainWindow(QMainWindow, BuildMixin, DocumentIOMixin, EditingMixin, RunMixi
 
         QApplication.clipboard().setText(str(paths.data_dir()))
         self.notify("Data folder path copied")
-
-    def check_for_updates(self) -> None:
-        from lexo.update import UpdateCheckError, check_update_available
-
-        self.status.showMessage("Checking for updates...")
-        try:
-            status = check_update_available()
-        except UpdateCheckError as exc:
-            QMessageBox.warning(self, "Update check failed", str(exc))
-            self.status.showMessage("Update check failed")
-            return
-
-        if status.update_available:
-            QMessageBox.information(
-                self,
-                "Update available",
-                (
-                    f"Lexo {status.latest_version} is available.\n"
-                    f"You are running {status.current_version}.\n\n"
-                    f"{status.package_url}"
-                ),
-            )
-            self.status.showMessage(f"Update available: Lexo {status.latest_version}")
-        else:
-            QMessageBox.information(
-                self,
-                "Lexo is up to date",
-                f"You are running the latest version ({status.current_version}).",
-            )
-            self.status.showMessage("Lexo is up to date")
 
     def show_about(self) -> None:
         import platform
@@ -254,6 +240,7 @@ class MainWindow(QMainWindow, BuildMixin, DocumentIOMixin, EditingMixin, RunMixi
         if not self._confirm_discard():
             event.ignore()
             return
+        self._stop_update_checks()
         # Stop and wait for any running OCR/extract thread before teardown, so the
         # QThread is never destroyed while still running.
         if self.worker is not None:
@@ -328,7 +315,9 @@ class MainWindow(QMainWindow, BuildMixin, DocumentIOMixin, EditingMixin, RunMixi
         settings = self._settings()
         settings.setValue("window/geometry", self.saveGeometry())
         settings.setValue("window/state", self._project_dock_state or self.saveState())
-        settings.setValue("window/splitter", self.work_surface.saveState())
+        settings.setValue(
+            "window/splitter", self._split_before_expansion or self.work_surface.saveState()
+        )
         settings.setValue("workflow/mode", self._selected_mode_value())
         settings.setValue("workflow/export_format", self.format.currentData())
 
@@ -340,6 +329,9 @@ class MainWindow(QMainWindow, BuildMixin, DocumentIOMixin, EditingMixin, RunMixi
         is_pdf = self.document.is_pdf if self.document else False
         browsing = self._project_dock_state is not None
         editable = has_doc and not busy and not browsing
+        self.expand_proofreading_act.setEnabled(has_doc and not browsing)
+        self.text.setReadOnly(not editable)
+        self._refresh_review(editable)
         if hasattr(self, "extract_mode_btn"):
             mode = self._selected_mode_value()
             action_text = "Extract Text" if mode == "extract" else "Run OCR"
@@ -366,7 +358,7 @@ class MainWindow(QMainWindow, BuildMixin, DocumentIOMixin, EditingMixin, RunMixi
         self.extract_mode_btn.setEnabled(not busy)
         self.ocr_mode_btn.setEnabled(not busy)
         self.reprocess_ocr.setEnabled(editable and self.ocr_mode_btn.isChecked())
-        self.pages_field.setEnabled(not busy)
+        self.run_pages_group.setEnabled(editable)
         self.format.setEnabled(not busy)
         self.prev_act.setEnabled(editable and self.current > 0)
         self.next_act.setEnabled(editable and self.current < self.page_count - 1)
