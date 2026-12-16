@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import sqlite3
+import sys
 from dataclasses import replace
 from pathlib import Path
 
@@ -15,11 +16,13 @@ from lexo.domain.models import ExtractedDoc, PageText, TextKind
 from lexo.domain.ranges import PageRanges
 from lexo.export import EXTENSIONS
 from lexo.gui.constants import IMAGE_FILTER
-from lexo.gui.document import WorkingDocument
+from lexo.gui.dialogs import confirm, show_error
 from lexo.gui.icons import material_icon
+from lexo.gui.open_worker import OpenResult, OpenWorker
 from lexo.gui.qt import (
     QApplication,
     QColor,
+    QFile,
     QFileDialog,
     QIcon,
     QListWidgetItem,
@@ -29,9 +32,10 @@ from lexo.gui.qt import (
     Qt,
 )
 from lexo.gui.rendering import render_page, render_pdf_page_from_doc
-from lexo.infra import paths as app_paths
 from lexo.infra.ocr_checkpoint import OcrCheckpoint
 from lexo.infra.projects import Project, list_projects
+
+TRASH_NAME = "Recycle Bin" if sys.platform == "win32" else "Trash"
 
 # Per-page status -> (material icon, color) badge drawn on the thumbnail corner.
 # Pages that still need OCR get no badge, to keep the strip quiet.
@@ -92,6 +96,7 @@ class DocumentIOMixin:
         self.text.clear()
         self.text.blockSignals(False)
         self.pages_field.clear()
+        self._reset_run_progress()
         self._update_nav()
         self._update_page_count_label()
         self._update_title()
@@ -100,10 +105,42 @@ class DocumentIOMixin:
 
     def _refresh_projects(self) -> None:
         self.projects_panel.set_projects(
-            [
-                (project, project.reviewed_count(self.service.settings))
-                for project in list_projects()
-            ]
+            [(project, project.progress(self.service.settings)) for project in list_projects()]
+        )
+
+    def delete_project(self, project: Project) -> None:
+        if self.project is not None and self.project.directory == project.directory:
+            QMessageBox.information(
+                self,
+                "Delete project",
+                f"“{project.name}” is open right now. Close it with File → Close Document, "
+                "then delete it from Projects.",
+            )
+            return
+        if not self._confirm_delete_project(project):
+            return
+        trash = TRASH_NAME
+        if not QFile.moveToTrash(str(project.directory)):
+            QMessageBox.critical(
+                self,
+                "Couldn't delete project",
+                f"LEXO couldn't move “{project.name}” to the {trash}. "
+                "Make sure no other app is using its files, then try again.",
+            )
+        else:
+            self.notify(f"Moved to {trash} · {project.name}")
+        self._refresh_projects()
+
+    def _confirm_delete_project(self, project: Project) -> bool:
+        return confirm(
+            self,
+            "Delete project",
+            f"Delete “{project.name}”?",
+            "Its document copy, OCR text, and corrections will be moved to the "
+            f"{TRASH_NAME}. You can restore them from there if you change your mind.",
+            accept=f"Move to {TRASH_NAME}",
+            reject="Keep Project",
+            destructive=True,
         )
 
     def open_project(self, project: Project) -> None:
@@ -112,7 +149,12 @@ class DocumentIOMixin:
         try:
             project = Project.open(project.directory)
         except (OSError, ValueError, TypeError, KeyError) as exc:
-            QMessageBox.critical(self, "Open project failed", str(exc))
+            show_error(
+                self,
+                "Couldn't open project",
+                "This project's files are missing or damaged, so LEXO can't open it.",
+                exc,
+            )
             self._refresh_projects()
             return
         self.load_document(list(project.files), project.kind, project=project)
@@ -120,26 +162,49 @@ class DocumentIOMixin:
     def load_document(
         self, paths: list[Path], kind: str, *, project: Project | None = None
     ) -> None:
+        if self.open_worker is not None:
+            return
+        self.open_worker = OpenWorker(self.service, self._tmpdir, paths, kind, project)
+        self.open_worker.finished_ok.connect(self._finish_open)
+        self.open_worker.failed.connect(self._fail_open)
         self.status.showMessage("Opening document...")
         self.progress.setRange(0, 0)
         self.progress.show()
-        self._pump_ui()
-        document = None
-        try:
-            document = WorkingDocument.open(self.service.toolkit, self._tmpdir, paths, kind)
-            scan = document.scan_pages()
-        except Exception as exc:
-            if document is not None:
-                document.cleanup()
-            self.progress.hide()
-            QMessageBox.critical(self, "Open failed", str(exc))
-            return
+        # No page may be rendered on the UI thread while the worker uses PyMuPDF.
+        self.pages.setEnabled(False)
+        self._refresh()
+        self.open_worker.start()
+
+    def _end_open(self) -> None:
+        worker = self.open_worker
+        self.open_worker = None
+        if worker is not None:
+            worker.wait()
+            worker.deleteLater()
+        self.pages.setEnabled(True)
+        self.progress.hide()
+
+    def _fail_open(self, exc: Exception) -> None:
+        self._end_open()
+        self._refresh()
+        show_error(
+            self,
+            "Couldn't open file",
+            "LEXO couldn't open this file. Make sure it's a PDF or image that isn't "
+            "damaged or password-protected.",
+            exc,
+        )
+
+    def _finish_open(self, result: OpenResult) -> None:
+        from_project = self.open_worker is not None and self.open_worker.project is not None
+        self._end_open()
+        document, project = result.document, result.project
         previous = self.document
         self._restore_project_docks()
         self.document = document
-        self.project = project
-        if project is not None:
+        if project is not None and from_project:
             document.source = Path(project.name)
+        self.project = project
         self.current = 0
         self.doc = None
         self.edits.clear()
@@ -148,20 +213,22 @@ class DocumentIOMixin:
         self.reviewed.clear()
         self.find_undo.clear()
         self.page_count = document.page_count
-        self._apply_scan_to_model(scan)
+        self._apply_scan_to_model(result.scan)
         if previous is not None:
             previous.cleanup()
         self.reprocess_ocr.setChecked(False)
-        self._bind_ocr_checkpoint()
+        self._reset_run_progress()
+        self.ocr_checkpoint = result.checkpoint
+        if result.checkpoint_error is not None:
+            self._checkpoint_error(result.checkpoint_error)
         restored = self._restore_ocr_checkpoint()
-        self.status.showMessage("Rendering page thumbnails...")
-        self.progress.setRange(0, max(1, self.page_count))
-        self.progress.setValue(0)
-        self._pump_ui()
+        # Show the document before rendering thumbnails, so opening from Projects
+        # swaps screens at once instead of waiting on every page render.
         start_page = min(project.current_page, self.page_count - 1) if project else 0
-        self._reload_pages(select=start_page)
+        self._reload_pages({}, select=start_page)
         self.show_page(start_page)
-        self.progress.hide()
+        self.status.showMessage("Rendering page thumbnails...")
+        self._render_thumbnails()
         message = f"Opened {self._title()} ({self.page_count} page(s))"
         if restored:
             message += f" · Restored OCR for {restored} page(s)"
@@ -181,13 +248,10 @@ class DocumentIOMixin:
 
     def _bind_ocr_checkpoint(self) -> None:
         self.ocr_checkpoint = None
+        if self.project is None:
+            return
         try:
-            database = (
-                self.project.database
-                if self.project
-                else app_paths.data_dir() / "ocr-checkpoints.sqlite3"
-            )
-            self.ocr_checkpoint = self._new_ocr_checkpoint(database)
+            self.ocr_checkpoint = self._new_ocr_checkpoint(self.project.database)
         except (OSError, sqlite3.Error) as exc:
             self._checkpoint_error(exc)
 
@@ -198,12 +262,29 @@ class DocumentIOMixin:
 
     def _checkpoint_error(self, exc: Exception) -> None:
         self.ocr_checkpoint = None
-        QMessageBox.warning(self, "OCR recovery unavailable", str(exc))
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Warning)
+        box.setWindowTitle("Progress isn't being saved")
+        box.setText("LEXO can't save your OCR progress right now.")
+        box.setInformativeText(
+            "You can keep working, but OCR results and corrections may be lost when you "
+            "close the document. Check that your disk isn't full."
+        )
+        box.setDetailedText(str(exc))
+        box.exec()
 
-    def _restore_ocr_checkpoint(self) -> int:
+    def _ensure_project(self) -> bool:
+        """Give a loose document an unsaved project once it has work worth keeping."""
+        if self.project is not None:
+            return self.ocr_checkpoint is not None
+        if self.document is None or self.edit_worker is not None:
+            return False
+        return self._write_project(saved=False)
+
+    def _restore_ocr_checkpoint(self) -> int | None:
         checkpoint = self.ocr_checkpoint
         if checkpoint is None:
-            return 0
+            return None
         try:
             pages = checkpoint.pages()
             self.edits.update(checkpoint.edits())
@@ -211,7 +292,9 @@ class DocumentIOMixin:
             reviews = checkpoint.reviews()
         except (OSError, sqlite3.Error) as exc:
             self._checkpoint_error(exc)
-            return 0
+            return None
+        if not (pages or self.edits or reviews):
+            return None
         if pages:
             if any(page.kind != TextKind.DIGITAL for page in pages):
                 self.ocr_mode_btn.setChecked(True)
@@ -259,6 +342,9 @@ class DocumentIOMixin:
             checkpoint.save_reviews(self.reviewed)
         except (OSError, sqlite3.Error) as exc:
             self._checkpoint_error(exc)
+            return
+        if self.project is not None and not self.project.saved:
+            self._write_project(saved=False)
 
     def _apply_scan_to_model(self, scan: list[PageText]) -> None:
         """Set the per-page kind/status/text dicts from a fresh page scan."""
@@ -272,44 +358,74 @@ class DocumentIOMixin:
             else:
                 self.page_status[page.index] = "needs OCR"
 
-    def _reload_pages(
-        self, select: int | None = 0, thumbs: dict[int, bytes | None] | None = None
-    ) -> None:
-        """Rebuild the page strip. When `thumbs` is given (pre-rendered off the UI
-        thread by the edit worker), use those bytes instead of rendering here, so
-        no PyMuPDF work happens on the UI thread."""
+    def _reload_pages(self, thumbs: dict[int, bytes | None], select: int | None = 0) -> None:
+        """Rebuild the page strip from thumbnails rendered elsewhere; pages without
+        one get a placeholder."""
         self.pages.blockSignals(True)
         self.pages.clear()
         self._thumb_base.clear()
-        pdf_doc = None
         try:
-            if thumbs is None and self.document is not None and self.document.is_pdf:
-                import pymupdf
-
-                assert self.document.work_path is not None
-                pdf_doc = pymupdf.open(self.document.work_path)
             for index in range(self.page_count):
                 item = QListWidgetItem(self._page_item_text(index))
-                if thumbs is not None:
-                    pixmap = self._pixmap_from_bytes(thumbs.get(index))
-                else:
-                    pixmap = self._thumbnail_pixmap(index, pdf_doc)
+                pixmap = self._pixmap_from_bytes(thumbs.get(index))
                 if pixmap is not None:
                     self._thumb_base[index] = pixmap
                     item.setIcon(self._decorate_thumb(pixmap, self.page_status.get(index, "")))
+                else:
+                    item.setIcon(self._placeholder_thumb())
                 self.pages.addItem(item)
-                if self.progress.isVisible():
-                    self.progress.setValue(index + 1)
-                    if index % 8 == 0:
-                        self._pump_ui()
         finally:
-            if pdf_doc is not None:
-                pdf_doc.close()
             self.pages.blockSignals(False)
         self._update_nav()
         self._update_page_count_label()
         if select is not None:
             self.pages.setCurrentRow(select if self.page_count else -1)
+
+    def _render_thumbnails(self) -> None:
+        """Fill the page strip's placeholders, keeping the window responsive.
+
+        Rendering stays on the UI thread because PyMuPDF isn't thread-safe and the
+        preview renders here too; the busy flag keeps runs and page edits, which
+        use PyMuPDF off-thread, from starting until it finishes.
+        """
+        document = self.document
+        if document is None:
+            return
+        self._loading_thumbnails = True
+        self.progress.setRange(0, max(1, self.page_count))
+        self.progress.setValue(0)
+        self.progress.show()
+        self._refresh()
+        pdf_doc = None
+        try:
+            if document.is_pdf:
+                import pymupdf
+
+                assert document.work_path is not None
+                pdf_doc = pymupdf.open(document.work_path)
+            for index in range(self.page_count):
+                if self.document is not document:
+                    break
+                pixmap = self._thumbnail_pixmap(index, pdf_doc)
+                item = self.pages.item(index)
+                if pixmap is not None and item is not None:
+                    self._thumb_base[index] = pixmap
+                    item.setIcon(self._decorate_thumb(pixmap, self.page_status.get(index, "")))
+                self.progress.setValue(index + 1)
+                if index % 4 == 0:
+                    self._pump_ui()
+        finally:
+            if pdf_doc is not None:
+                pdf_doc.close()
+            self._loading_thumbnails = False
+            self.progress.hide()
+            self._refresh()
+
+    def _placeholder_thumb(self) -> QIcon:
+        size = self.pages.iconSize()
+        pixmap = QPixmap(size)
+        pixmap.fill(QColor(255, 255, 255, 18))
+        return QIcon(pixmap)
 
     @staticmethod
     def _pixmap_from_bytes(data: bytes | None) -> QPixmap | None:
@@ -502,7 +618,7 @@ class DocumentIOMixin:
         }
         if not changes:
             return
-        if self.ocr_checkpoint is not None:
+        if self._ensure_project() and self.ocr_checkpoint is not None:
             try:
                 self.ocr_checkpoint.save_edits(changes, restored_reviews=restored_reviews)
             except (OSError, sqlite3.Error) as exc:
@@ -541,11 +657,17 @@ class DocumentIOMixin:
     # saving / export
 
     def save_project(self) -> bool:
-        document = self.document
-        if document is None or not self.save_act.isEnabled():
+        if self.document is None or not self.save_act.isEnabled():
             return False
+        return self._write_project(saved=True)
+
+    def _write_project(self, *, saved: bool) -> bool:
+        document = self.document
+        assert document is not None
         try:
-            project = self.project or Project.create(document.source.name, document.kind)
+            project = self.project or Project.create(
+                document.source.name, document.kind, saved=saved
+            )
             checkpoint = self._new_ocr_checkpoint(project.database)
             previous = self.ocr_checkpoint
             if previous != checkpoint:
@@ -575,9 +697,15 @@ class DocumentIOMixin:
                 self.page_count,
                 self.current,
                 ocr_key=checkpoint.key,
+                saved=saved or project.saved,
             )
         except (OSError, sqlite3.Error, ValueError) as exc:
-            QMessageBox.critical(self, "Save project failed", str(exc))
+            show_error(
+                self,
+                "Couldn't save project",
+                "LEXO couldn't save this project. Check that your disk isn't full, then try again.",
+                exc,
+            )
             return False
         self.ocr_checkpoint = checkpoint
         document.dirty = False
@@ -585,7 +713,8 @@ class DocumentIOMixin:
             self._refresh_projects()
         self._update_title()
         self._refresh()
-        self.notify(f"Saved project · {project.name}")
+        if saved:
+            self.notify(f"Saved project · {project.name}")
         return True
 
     def save_document_copy(self) -> None:
@@ -598,7 +727,12 @@ class DocumentIOMixin:
             try:
                 self.document.save_images(Path(folder))
             except Exception as exc:
-                QMessageBox.critical(self, "Save failed", str(exc))
+                show_error(
+                    self,
+                    "Couldn't save images",
+                    "LEXO couldn't save the images to that folder. Make sure it's writable.",
+                    exc,
+                )
                 return
             self.notify("Saved images")
             return
@@ -611,20 +745,28 @@ class DocumentIOMixin:
         try:
             self.document.save_copy(Path(out))
         except Exception as exc:
-            QMessageBox.critical(self, "Save failed", str(exc))
+            show_error(
+                self,
+                "Couldn't save copy",
+                "LEXO couldn't save the file. Make sure it isn't open in another app and "
+                "the folder is writable.",
+                exc,
+            )
             return
         self.notify(f"Saved {Path(out).name}")
 
     def export_current(self) -> None:
         doc = self.assembled_doc()
         if doc is None:
-            QMessageBox.information(self, "Export", "Run extraction or OCR first.")
+            QMessageBox.information(
+                self, "Nothing to export yet", "There's no text to export yet. Run OCR first."
+            )
             return
         fmt = self.format.currentData()
         try:
             content = self.service.export(doc, fmt)
         except Exception as exc:
-            QMessageBox.critical(self, "Export failed", str(exc))
+            show_error(self, "Couldn't export", "LEXO couldn't prepare the text for export.", exc)
             return
         ext = EXTENSIONS[fmt]
         filename, _ = QFileDialog.getSaveFileName(

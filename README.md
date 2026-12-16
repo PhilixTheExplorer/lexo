@@ -119,11 +119,15 @@ Run `lexo --help` (or `lexo pdf --help`) for the full command list.
 
 ## Resume desktop OCR
 
-Use **File → Save Project** (`Ctrl+S`) to save the prepared pages, original and
-latest OCR, corrections, review status, and your current page. Close the document and
-open it again from the start screen's **Projects** button or the menu bar's
-**Projects → Browse Projects**. Saved projects contain a copy of the prepared
-PDF or image set, including its page order.
+Starting OCR or proofreading creates an **Unsaved** project with a copy of
+the prepared PDF or ordered images. Choose **File → Save Project** (`Ctrl+S`)
+to keep the project, including the original and latest OCR, corrections,
+review status, and current page.
+
+Reopen the same document with the same OCR settings to resume a matching
+project, or choose **Projects** on the start screen or **Projects → Browse
+Projects** in the menu bar. The list shows saved status and OCR and review
+progress. **Delete** moves the project to the system trash.
 
 Choose **Pages to run** at the top of the **Run** tab. Enter a range such as
 `1-3,7`, choose **All**, **Odd**, or **Even**, or leave the field blank for all

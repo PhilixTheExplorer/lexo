@@ -420,7 +420,7 @@ class ProofreadingMixin:
     def mark_reviewed(self) -> None:
         index = self.current
         review = {index: self.effective_text(index)}
-        if self.ocr_checkpoint is not None:
+        if self._ensure_project() and self.ocr_checkpoint is not None:
             try:
                 self.ocr_checkpoint.save_reviews(review)
             except (OSError, sqlite3.Error) as exc:

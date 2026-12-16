@@ -40,6 +40,28 @@ class LexoService:
     def extract(self, path: Path, ranges: PageRanges | None = None) -> ExtractedDoc:
         return TextExtractor(self.toolkit).extract(path, ranges)
 
+    def ocr_checkpoint_key(
+        self,
+        path: Path | list[Path],
+        *,
+        provider: str,
+        lang: str | None = None,
+        force_ocr: bool = False,
+        doc_id: str | None = None,
+    ) -> str:
+        if isinstance(path, list):
+            kind = "image set"
+        else:
+            kind = "pdf" if path.suffix.lower() == ".pdf" else "image"
+        return checkpoint_key(
+            kind,
+            doc_id or ocr_document_id(path),
+            provider,
+            lang or self.settings.ocr_language,
+            self.settings.render_dpi,
+            force_ocr,
+        )
+
     def ocr_checkpoint(
         self,
         path: Path | list[Path],
@@ -52,17 +74,10 @@ class LexoService:
         doc_id = ocr_document_id(path)
         if isinstance(path, list):
             count = len(path)
-            kind = "image set"
         else:
-            kind = "pdf" if path.suffix.lower() == ".pdf" else "image"
-            count = self.toolkit.page_count(path) if kind == "pdf" else 1
-        key = checkpoint_key(
-            kind,
-            doc_id,
-            provider,
-            lang or self.settings.ocr_language,
-            self.settings.render_dpi,
-            force_ocr,
+            count = self.toolkit.page_count(path) if path.suffix.lower() == ".pdf" else 1
+        key = self.ocr_checkpoint_key(
+            path, provider=provider, lang=lang, force_ocr=force_ocr, doc_id=doc_id
         )
         checkpoint = OcrCheckpoint(database, key, doc_id, count)
         checkpoint.initialize()

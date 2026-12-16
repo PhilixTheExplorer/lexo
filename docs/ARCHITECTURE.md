@@ -154,12 +154,14 @@ remain eligible for retry. Batch TXT output is replaced atomically after all
 pages succeed.
 
 Desktop corrections have their own records so an OCR retry cannot overwrite
-proofreading. **Save Project** copies the prepared pages into a managed project
-folder with a project-local checkpoint database. The manifest records the
-ordered snapshot and last saved page position and becomes visible in Projects
-after the snapshot is written. Further OCR and corrections write straight to
-the project's database. Desktop checkpoints for loose files live in the app
-data directory, and batch checkpoints live with the output files.
+proofreading. Every desktop checkpoint belongs to a project: the first OCR run,
+correction, or review on a loose document creates an unsaved project, which
+copies the prepared pages into a managed folder with a project-local checkpoint
+database. The manifest records the ordered snapshot, page position, checkpoint
+key, and whether the user saved it. Unsaved projects refresh their snapshot
+after page edits; saved projects change only on **Save Project**. Opening a
+loose file whose checkpoint key matches a project's attaches that project.
+Batch checkpoints live with the output files.
 
 ## OCR provider
 

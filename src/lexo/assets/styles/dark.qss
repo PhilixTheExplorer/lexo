@@ -435,6 +435,12 @@ QLabel#ProjectsTitle {
     background: transparent;
 }
 
+QLabel#ProjectsHint {
+    font-size: 13px;
+    color: #9aa7b8;
+    background: transparent;
+}
+
 QWidget#ProjectsPanel QPushButton {
     font-size: 14px;
     padding: 0 12px;
@@ -583,6 +589,11 @@ QPushButton#DangerButton {
 QPushButton#DangerButton:hover {
     background: #3a1f25;
     border-color: #d15b67;
+}
+
+QPushButton#DangerButton:disabled {
+    color: #788494;
+    border-color: #2a323e;
 }
 
 QTabWidget::pane {

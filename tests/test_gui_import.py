@@ -9,6 +9,20 @@ from types import SimpleNamespace
 import pytest
 
 
+def load_and_wait(window: object, paths: list[Path], kind: str) -> None:
+    window.load_document(paths, kind)
+    wait_for_open(window)
+
+
+def wait_for_open(window: object) -> None:
+    from lexo.gui.qt import QApplication
+
+    worker = window.open_worker
+    assert worker is not None and worker.wait(10000)
+    QApplication.processEvents()
+    assert window.open_worker is None
+
+
 def test_gui_module_imports() -> None:
     # The GUI cannot be rendered headless, but importing it catches syntax,
     # import, and wiring errors at module load time.
@@ -140,7 +154,7 @@ def test_startup_update_notice_and_opt_out(tmp_path: Path, monkeypatch: pytest.M
         finish(third)
         assert len(calls) == 3
         assert not third.empty_import_panel.update_notice.isHidden()
-        assert third.empty_import_panel.update_text.text() == "Lexo 900.2 is available"
+        assert third.empty_import_panel.update_text.text() == "LEXO 900.2 is available"
         third.auto_update_act.setChecked(False)
         assert third._toast.text() == "Automatic update checks are off"
         assert third.empty_import_panel.update_notice.isHidden()
@@ -244,7 +258,7 @@ def test_projects_shows_review_progress_on_first_open(
     checkpoint = service.ocr_checkpoint(
         source, project.database, provider="google", lang="en", force_ocr=True
     )
-    project.save([(source, source.name)], 3, 0, ocr_key=checkpoint.key)
+    project.save([(source, source.name)], 3, 0, ocr_key=checkpoint.key, saved=True)
     active = service.ocr_checkpoint(source, project.database, provider="google", force_ocr=True)
     active.save_pages([PageText(index, f"Page {index}", TextKind.SCANNED) for index in range(2)])
     active.save_reviews({0: "Page 0", 1: "Page 1"})
@@ -255,8 +269,10 @@ def test_projects_shows_review_progress_on_first_open(
         window.empty_import_panel.projects_button.click()
         projects = window.projects_panel
         assert window.document is None
-        assert projects.project_list.topLevelItem(0).text(1) == "2 of 3"
+        assert projects.project_list.topLevelItem(0).text(2) == "2 of 3"
+        assert projects.project_list.topLevelItem(0).text(3) == "2 of 3"
         projects.open_project_button.click()
+        wait_for_open(window)
         assert window.review_progress_label.text() == "2 / 3 reviewed"
     finally:
         window.close()
@@ -275,6 +291,7 @@ def test_reopen_restores_ocr_and_corrections(
     from lexo.domain.models import OcrResult, PageText, TextKind
     from lexo.gui.window.proofreading import FindReplaceDialog
     from lexo.gui.window.shell import MainWindow
+    from lexo.infra.projects import ProjectProgress
 
     monkeypatch.setattr("lexo.infra.paths.data_dir", lambda: tmp_path)
     monkeypatch.setattr("lexo.infra.paths.new_session_tmpdir", lambda: tmp_path / "working")
@@ -286,7 +303,7 @@ def test_reopen_restores_ocr_and_corrections(
     source = make_pdf(tmp_path / "book.pdf", 6)
     window = MainWindow()
     try:
-        window.load_document([source], "pdf")
+        load_and_wait(window, [source], "pdf")
         run_tab = window.tune.tabs.currentWidget()
         assert window.tune.tabs.tabText(window.tune.tabs.currentIndex()) == "Run"
         assert run_tab.layout().itemAt(0).widget() is window.run_pages_group
@@ -298,6 +315,9 @@ def test_reopen_restores_ocr_and_corrections(
         window.pages_field.setText("2-3,5")
         assert sorted(item.row() for item in window.pages.selectedIndexes()) == [1, 2, 4]
         window.pages_field.clear()
+        assert window.project is None and window.ocr_checkpoint is None
+        assert window._ensure_project()
+        assert not window.project.saved
         window.ocr_checkpoint.save_pages(
             [PageText(index, f"Raw OCR {index}", TextKind.SCANNED) for index in range(5)]
         )
@@ -323,7 +343,7 @@ def test_reopen_restores_ocr_and_corrections(
         assert window.review_status.property("tone") == "reviewed"
         assert window.review_next_button.text() == "Next unreviewed"
         window.close_document()
-        window.load_document([source], "pdf")
+        load_and_wait(window, [source], "pdf")
 
         assert window.ocr_mode_btn.isChecked()
         assert window.text.toPlainText() == "Proofread text"
@@ -342,16 +362,19 @@ def test_reopen_restores_ocr_and_corrections(
         )
         window.save_as_act.trigger()
         assert window.document.source == source
-        assert window.document.dirty
-        window.load_document([reordered], "pdf")
+        assert not window.document.dirty
+        load_and_wait(window, [reordered], "pdf")
         window.show_page(1)
         assert window.text.toPlainText() == "Proofread text"
         assert window.assembled_doc().pages[1].text == "Proofread text"
 
+        assert window.project is not None and not window.project.saved
         window.save_act.trigger()
-        assert window.project is not None
+        assert window.project.saved
         project_directory = window.project.directory
-        assert replace(window.project, ocr_key=None).reviewed_count(window.service.settings) == 1
+        assert replace(window.project, ocr_key=None).progress(window.service.settings) == (
+            ProjectProgress(5, 1)
+        )
         window.close_document()
         reordered.unlink()
         home = window.empty_import_panel
@@ -362,7 +385,8 @@ def test_reopen_restores_ocr_and_corrections(
         projects = window.projects_panel
         assert window.central_stack.currentWidget() is projects
         assert projects.project_list.topLevelItemCount() == 1
-        assert projects.project_list.topLevelItem(0).text(1) == "1 of 6"
+        assert projects.project_list.topLevelItem(0).text(2) == "5 of 6"
+        assert projects.project_list.topLevelItem(0).text(3) == "1 of 6"
         opened_folders = []
         monkeypatch.setattr(
             "lexo.gui.window.projects.QDesktopServices",
@@ -371,6 +395,7 @@ def test_reopen_restores_ocr_and_corrections(
         projects.open_folder_button.click()
         assert [Path(folder) for folder in opened_folders] == [project_directory]
         projects.open_project_button.click()
+        wait_for_open(window)
         assert window.current == 1
         assert window.text.toPlainText() == "Proofread text"
         assert window.ocr_checkpoint.path == window.project.database
@@ -394,7 +419,7 @@ def test_reopen_restores_ocr_and_corrections(
             window.pages.setCurrentRow(index)
             window.mark_reviewed_act.trigger()
         window.show_projects()
-        assert projects.project_list.topLevelItem(0).text(1) == "3 of 6"
+        assert projects.project_list.topLevelItem(0).text(3) == "3 of 6"
         projects.back_button.click()
         preview = []
         preview_errors = []
@@ -436,7 +461,7 @@ def test_reopen_restores_ocr_and_corrections(
         assert window.edits[2] == "Corrected 2"
         assert window.reviewed == {1: "Proofread text"}
         window.show_projects()
-        assert projects.project_list.topLevelItem(0).text(1) == "1 of 6"
+        assert projects.project_list.topLevelItem(0).text(3) == "1 of 6"
         projects.back_button.click()
         assert window.undo_replace_act.isEnabled()
         window.undo_replace_act.trigger()
@@ -446,7 +471,7 @@ def test_reopen_restores_ocr_and_corrections(
         assert window.reviewed == reviews
         assert window.ocr_checkpoint.reviews() == reviews
         window.show_projects()
-        assert projects.project_list.topLevelItem(0).text(1) == "2 of 6"
+        assert projects.project_list.topLevelItem(0).text(3) == "2 of 6"
         projects.back_button.click()
 
         async def rerun_page(*_args, **_kwargs) -> OcrResult:
@@ -471,11 +496,83 @@ def test_reopen_restores_ocr_and_corrections(
         saved_project = window.project
         window.close_document()
         window.open_project(saved_project)
+        wait_for_open(window)
         assert window.effective_text(0) == "Corrected 1"
         assert window.page_texts[0] == "Latest OCR"
         assert window.original_ocr[0] == "Raw OCR 1"
         assert window.reviewed == reviews
         assert not window.undo_replace_act.isEnabled()
+    finally:
+        window.close()
+    assert app is not None
+
+
+def test_unsaved_project_reopens_and_deletes(
+    make_pdf: Callable[[Path, int], Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    from lexo.gui.qt import QT_AVAILABLE, QApplication, QMessageBox
+
+    if not QT_AVAILABLE:
+        pytest.skip("PySide6 is unavailable in this environment")
+
+    import shutil
+
+    from lexo.domain.models import PageText, TextKind
+    from lexo.gui.window.shell import MainWindow
+    from lexo.infra.projects import list_projects
+
+    monkeypatch.setattr("lexo.infra.paths.data_dir", lambda: tmp_path)
+    work = tmp_path / "working"
+    work.mkdir()
+    monkeypatch.setattr("lexo.infra.paths.new_session_tmpdir", lambda: work)
+    monkeypatch.setattr(MainWindow, "_refresh_account", lambda self: None)
+    monkeypatch.setattr(MainWindow, "_restore_window_state", lambda self: False)
+    monkeypatch.setattr(MainWindow, "_save_window_state", lambda self: None)
+    monkeypatch.setattr(MainWindow, "_confirm_delete_project", lambda self, project: True)
+    notices: list[str] = []
+    monkeypatch.setattr(QMessageBox, "information", lambda *args: notices.append(args[2]))
+    trashed: list[Path] = []
+    monkeypatch.setattr(
+        "lexo.gui.window.io.QFile",
+        SimpleNamespace(
+            moveToTrash=lambda path: trashed.append(Path(path)) or shutil.rmtree(path) or True
+        ),
+    )
+    source = make_pdf(tmp_path / "book.pdf", 2)
+
+    app = QApplication.instance() or QApplication([])
+    window = MainWindow()
+    try:
+        load_and_wait(window, [source], "pdf")
+        assert window.project is None and window.ocr_checkpoint is None
+        window.text.setPlainText("Typed text")
+        window.mark_reviewed_act.trigger()
+        assert window.project is not None and not window.project.saved
+        directory = window.project.directory
+        window.ocr_checkpoint.save_pages([PageText(1, "OCR text", TextKind.SCANNED)])
+        window.close_document()
+
+        load_and_wait(window, [source], "pdf")
+        assert window.project is not None and window.project.directory == directory
+        assert window.document.source == source
+        window.show_page(1)
+        assert window.text.toPlainText() == "OCR text"
+
+        window.show_projects()
+        projects = window.projects_panel
+        assert projects.project_list.topLevelItemCount() == 1
+        assert projects.project_list.topLevelItem(0).text(1) == "Unsaved"
+        projects.delete_button.click()
+        assert notices and trashed == []
+        projects.back_button.click()
+        window.close_document()
+
+        window.show_projects()
+        projects.delete_button.click()
+        assert trashed == [directory]
+        assert list_projects() == []
+        assert projects.project_list.isHidden()
     finally:
         window.close()
     assert app is not None

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from lexo.batch import BatchEvent, BatchOcrConfig, BatchStatus, BatchSummary
 from lexo.gui.batch_dialog import BatchOcrDialog
+from lexo.gui.dialogs import confirm, show_error
 from lexo.gui.qt import QDialog, QMessageBox, QProgressDialog, Qt
 from lexo.gui.worker import BatchOcrWorker
 from lexo.pipeline.engine import CancellationToken
@@ -54,28 +55,36 @@ class BatchMixin:
     def _batch_done(self, summary: BatchSummary) -> None:
         self._finish_batch_worker()
         message = (
-            f"{summary.written} file(s) written\n"
-            f"{summary.skipped} skipped\n"
-            f"{summary.failed} failed or missing"
+            f"Created: {summary.written}\n"
+            f"Already done, skipped: {summary.skipped}\n"
+            f"Couldn't process: {summary.failed}"
         )
-        QMessageBox.information(self, "Batch OCR complete", message)
+        QMessageBox.information(self, "Batch OCR finished", message)
         self.status.showMessage("Batch OCR complete")
 
     def _batch_failed(self, message: str) -> None:
         self._finish_batch_worker()
-        QMessageBox.critical(self, "Batch OCR failed", message)
+        show_error(
+            self,
+            "Batch OCR stopped",
+            "Batch OCR stopped before it finished. Files already created were kept.",
+            message,
+        )
         self.status.showMessage("Batch OCR failed")
 
     def _batch_auth_required(self, message: str, config: BatchOcrConfig) -> None:
         self._finish_batch_worker()
-        answer = QMessageBox.question(
-            self,
-            "Sign in required",
-            f"{message}\n\nSign in to Google now?",
-            QMessageBox.Yes | QMessageBox.No,
-            QMessageBox.Yes,
-        )
-        if answer == QMessageBox.Yes and self.login():
+        if (
+            confirm(
+                self,
+                "Sign in required",
+                "Sign in to Google to continue?",
+                f"{message}\n\nLEXO uses your Google account to read scanned pages.",
+                accept="Sign In with Google",
+                reject="Not Now",
+            )
+            and self.login()
+        ):
             self._start_batch_ocr(config)
 
     def _cancel_batch_ocr(self) -> None:

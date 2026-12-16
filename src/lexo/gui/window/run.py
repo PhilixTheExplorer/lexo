@@ -19,6 +19,7 @@ from lexo.domain.events import (
 )
 from lexo.domain.models import ExtractedDoc, TextKind
 from lexo.domain.ranges import PageRanges
+from lexo.gui.dialogs import confirm, show_error
 from lexo.gui.qt import QMessageBox
 from lexo.gui.worker import ProcessWorker
 from lexo.pipeline.engine import CancellationToken
@@ -32,13 +33,22 @@ class RunMixin:
             return
         mode = self._selected_mode_value()
         if mode == "extract" and not self.document.is_pdf:
-            QMessageBox.warning(self, "Mode", "Text-layer extraction only works on PDFs.")
+            QMessageBox.warning(
+                self,
+                "Can't read text from images",
+                "Reading existing text only works for PDFs. Choose OCR to read text from images.",
+            )
             return
+        self._ensure_project()
         path = self._ocr_input()
         try:
             ranges = PageRanges.parse(self.pages_field.text()) if self.pages_field.text() else None
         except ValueError as exc:
-            QMessageBox.warning(self, "Pages", str(exc))
+            QMessageBox.warning(
+                self,
+                "Check the page numbers",
+                f"{exc}\n\nUse page numbers and ranges like 1-5, 8, 10-12.",
+            )
             return
         self.token = CancellationToken()
         self.worker = ProcessWorker(
@@ -189,7 +199,13 @@ class RunMixin:
         self.run_progress.setRange(0, 1)
         self.run_progress.setValue(0)
         self.run_progress_label.setText("Run failed")
-        QMessageBox.critical(self, "Run failed", message)
+        show_error(
+            self,
+            "OCR stopped",
+            "OCR stopped before it finished. Pages that were already done are kept, so "
+            "you can run it again to continue.",
+            message,
+        )
         self.status.showMessage("Run failed")
 
     def _process_auth_required(self, message: str) -> None:
@@ -199,14 +215,17 @@ class RunMixin:
         self.run_progress_label.setText("Sign in required")
         self.status.showMessage("Sign in required")
         # Offer in-app sign-in; retry the run only after a confirmed fresh sign-in.
-        answer = QMessageBox.question(
-            self,
-            "Sign in required",
-            f"{message}\n\nSign in to Google now?",
-            QMessageBox.Yes | QMessageBox.No,
-            QMessageBox.Yes,
-        )
-        if answer == QMessageBox.Yes and self.login():
+        if (
+            confirm(
+                self,
+                "Sign in required",
+                "Sign in to Google to continue?",
+                f"{message}\n\nLEXO uses your Google account to read scanned pages.",
+                accept="Sign In with Google",
+                reject="Not Now",
+            )
+            and self.login()
+        ):
             self.run_process()
 
     def _process_cancelled(self) -> None:
@@ -220,6 +239,14 @@ class RunMixin:
             f"Cancelled: {done}/{self.run_total} page(s) done" if self.run_total else "Cancelled"
         )
         self.status.showMessage("Cancelled")
+
+    def _reset_run_progress(self) -> None:
+        self.run_total = 0
+        self.run_done = 0
+        self.run_failed = 0
+        self.run_progress.setRange(0, 1)
+        self.run_progress.setValue(0)
+        self.run_progress_label.setText("Idle")
 
     def _finish_worker(self) -> None:
         worker = self.worker

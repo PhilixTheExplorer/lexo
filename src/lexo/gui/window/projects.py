@@ -22,7 +22,7 @@ from lexo.gui.qt import (
     Signal,
 )
 from lexo.gui.resources import myanmar_font_family
-from lexo.infra.projects import Project
+from lexo.infra.projects import Project, ProjectProgress
 
 
 class ProjectsPanel(QWidget):
@@ -30,6 +30,7 @@ class ProjectsPanel(QWidget):
     MAX_CONTENT_WIDTH = 1120
 
     project_opened = Signal(object)
+    project_delete_requested = Signal(object)
     back_requested = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
@@ -55,6 +56,12 @@ class ProjectsPanel(QWidget):
         self.actions = QHBoxLayout()
         self.actions.setSpacing(8)
         self.actions.addStretch()
+        self.delete_button = QPushButton("Delete")
+        self.delete_button.setObjectName("DangerButton")
+        self.delete_button.setIcon(material_icon("delete", color="#ffb9b9"))
+        self.delete_button.setToolTip("Delete the selected project")
+        self.delete_button.clicked.connect(self._delete_selected)
+        self.actions.addWidget(self.delete_button)
         self.open_folder_button = QPushButton("Show in Folder")
         self.open_folder_button.clicked.connect(self._show_folder)
         self.actions.addWidget(self.open_folder_button)
@@ -64,26 +71,42 @@ class ProjectsPanel(QWidget):
         self.actions.addWidget(self.open_project_button)
         self.heading.addLayout(self.navigation, 1)
         self.heading.addLayout(self.actions)
-        for button in (self.back_button, self.open_folder_button, self.open_project_button):
+        for button in (
+            self.back_button,
+            self.delete_button,
+            self.open_folder_button,
+            self.open_project_button,
+        ):
             button.setFixedHeight(self.CONTROL_HEIGHT)
         layout.addLayout(self.heading)
 
+        hint = QLabel(
+            "LEXO creates an unsaved project when you start OCR or proofreading, so you can "
+            "pick up where you left off. Choose File → Save Project to keep it."
+        )
+        hint.setObjectName("ProjectsHint")
+        hint.setWordWrap(True)
+        layout.addWidget(hint)
+
         self.project_list = QTreeWidget()
         self.project_list.setObjectName("ProjectsList")
-        self.project_list.setAccessibleName("Saved projects")
+        self.project_list.setAccessibleName("Projects")
         self.project_list.setRootIsDecorated(False)
         self.project_list.setAlternatingRowColors(True)
         self.project_list.setUniformRowHeights(True)
-        self.project_list.setHeaderLabels(["Project", "Reviewed", "Last saved"])
-        self.project_list.headerItem().setTextAlignment(1, Qt.AlignCenter)
+        self.project_list.setHeaderLabels(
+            ["Project", "Status", "OCR done", "Reviewed", "Last updated"]
+        )
+        for column in (1, 2, 3):
+            self.project_list.headerItem().setTextAlignment(column, Qt.AlignCenter)
         self.project_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         header = self.project_list.header()
         header.setFixedHeight(self.CONTROL_HEIGHT)
         header.setSectionsMovable(False)
         header.setStretchLastSection(False)
         header.setSectionResizeMode(0, QHeaderView.Stretch)
-        header.setSectionResizeMode(1, QHeaderView.ResizeToContents)
-        header.setSectionResizeMode(2, QHeaderView.ResizeToContents)
+        for column in (1, 2, 3, 4):
+            header.setSectionResizeMode(column, QHeaderView.ResizeToContents)
         if family := myanmar_font_family():
             font = self.project_list.font()
             font.setFamilies([font.family(), family])
@@ -92,7 +115,7 @@ class ProjectsPanel(QWidget):
         self.project_list.currentItemChanged.connect(self._update_actions)
         layout.addWidget(self.project_list, 1)
 
-        self.empty = QLabel("No saved projects. Open a document and choose File → Save Project.")
+        self.empty = QLabel("No projects yet. Open a document and run OCR to start one.")
         self.empty.setWordWrap(True)
         layout.addWidget(self.empty, 1, Qt.AlignTop)
         self.set_projects([])
@@ -110,15 +133,22 @@ class ProjectsPanel(QWidget):
         self.heading.setDirection(direction)
         super().resizeEvent(event)
 
-    def set_projects(self, projects: list[tuple[Project, int | None]]) -> None:
+    def set_projects(self, projects: list[tuple[Project, ProjectProgress | None]]) -> None:
         selected = self._selected()
         self.project_list.clear()
-        for project, count in projects:
+        for project, progress in projects:
             saved = datetime.fromtimestamp(project.last_saved).strftime("%d %b %Y, %H:%M")
-            progress = f"{count} of {project.page_count}" if count is not None else "Unavailable"
-            item = QTreeWidgetItem([project.name, progress, saved])
+            total = project.page_count
+            done, reviewed = (
+                (f"{progress.ocr_done} of {total}", f"{progress.reviewed} of {total}")
+                if progress is not None
+                else ("Unavailable", "Unavailable")
+            )
+            status = "Saved" if project.saved else "Unsaved"
+            item = QTreeWidgetItem([project.name, status, done, reviewed, saved])
             item.setSizeHint(0, QSize(0, self.CONTROL_HEIGHT))
-            item.setTextAlignment(1, Qt.AlignCenter)
+            for column in (1, 2, 3):
+                item.setTextAlignment(column, Qt.AlignCenter)
             item.setToolTip(0, project.name)
             item.setData(0, Qt.UserRole, project)
             self.project_list.addTopLevelItem(item)
@@ -137,8 +167,14 @@ class ProjectsPanel(QWidget):
     def _update_actions(self) -> None:
         project = self._selected()
         self.open_project_button.setEnabled(project is not None)
+        self.delete_button.setEnabled(project is not None)
         self.open_folder_button.setEnabled(project is not None)
         self.open_folder_button.setToolTip(str(project.directory) if project else "")
+
+    def _delete_selected(self) -> None:
+        project = self._selected()
+        if project is not None:
+            self.project_delete_requested.emit(project)
 
     def _show_folder(self) -> None:
         project = self._selected()
@@ -146,7 +182,11 @@ class ProjectsPanel(QWidget):
             directory = project.directory
             url = QUrl.fromLocalFile(str(directory))
             if not directory.is_dir() or not QDesktopServices.openUrl(url):
-                QMessageBox.warning(self, "Project folder", f"Could not open {directory}")
+                QMessageBox.warning(
+                    self,
+                    "Couldn't open folder",
+                    f"LEXO couldn't open this project's folder:\n{directory}",
+                )
 
     def _open_selected(self) -> None:
         item = self.project_list.currentItem()

@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-17
+
+**Before upgrading from 0.5.0 or 0.6.0**, use **Save Project** for any
+desktop OCR work you want to keep. Existing saved projects still open.
+If you never saved a document as a project, you'll need to run OCR again
+on those pages after upgrading.
+
+### Added
+
+- Projects shows each project's saved status, completed OCR pages and reviewed
+  pages. You can move a project to the system trash after confirming deletion.
+
+### Changed
+
+- Starting desktop OCR or proofreading creates an **Unsaved** project.
+  Choose **Save Project** to keep it. Opening the same document with the
+  same OCR settings resumes the matching project.
+- Dialog buttons describe what each action does. LEXO now asks before
+  removing pages.
+
+### Fixed
+
+- Large documents open in the background so the window stays responsive.
+- Closing a document clears the previous run's progress indicator.
+
 ## [0.6.0] - 2026-12-06
 
 ### Added

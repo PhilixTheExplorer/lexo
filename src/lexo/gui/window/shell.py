@@ -12,6 +12,7 @@ import shutil
 from typing import Any
 
 from lexo.domain.models import ExtractedDoc, TextKind
+from lexo.gui.dialogs import confirm, show_error
 from lexo.gui.document import WorkingDocument
 from lexo.gui.qt import QApplication, QLabel, QMainWindow, QMessageBox, QPixmap, QSettings, Qt
 from lexo.gui.resources import app_icon, logo_pixmap
@@ -75,6 +76,8 @@ class MainWindow(
         self.batch_token: CancellationToken | None = None
         self.batch_progress: Any = None
         self.edit_worker: Any = None  # background page-edit thread (EditWorker)
+        self.open_worker: Any = None  # background document-open thread (OpenWorker)
+        self._loading_thumbnails = False
         self._pending_move: tuple[list[int], set[int]] = ([], set())
         self.token: CancellationToken | None = None
         self._cancelling = False
@@ -122,7 +125,13 @@ class MainWindow(
         try:
             auth_google.login()
         except Exception as exc:
-            QMessageBox.critical(self, "Sign in failed", str(exc))
+            show_error(
+                self,
+                "Couldn't sign in",
+                "LEXO couldn't sign you in to Google. Check your internet connection and try "
+                "again.",
+                exc,
+            )
             return False
         self._refresh_account()
         self.status.showMessage("Signed in with Google")
@@ -158,7 +167,7 @@ class MainWindow(
         repo = "https://github.com/PhilixTheExplorer/lexo"
         body = (
             "<div style='text-align:center;'>"
-            f"<h3 style='margin:0;'>Lexo {__version__}</h3>"
+            f"<h3 style='margin:0;'>LEXO {__version__}</h3>"
             "<p style='margin:3px 0;color:#9aa7b4;'>"
             "<b>L</b>ocal <b>EX</b>traction and <b>O</b>CR"
             "</p>"
@@ -173,7 +182,7 @@ class MainWindow(
         )
 
         box = QMessageBox(self)
-        box.setWindowTitle("About Lexo")
+        box.setWindowTitle("About LEXO")
         box.setTextFormat(Qt.RichText)
         box.setText(body)
         logo = logo_pixmap()
@@ -215,26 +224,33 @@ class MainWindow(
 
     def _update_title(self) -> None:
         if self.document is None:
-            self.setWindowTitle("Lexo")
+            self.setWindowTitle("LEXO")
             return
         mark = " *" if self.document.dirty else ""
-        self.setWindowTitle(f"Lexo - {self._title()}{mark}")
+        self.setWindowTitle(f"LEXO - {self._title()}{mark}")
 
     def _confirm_discard(self) -> bool:
         if self.document is None or not self.document.dirty:
             return True
-        answer = QMessageBox.question(
-            self,
-            "Unsaved changes",
-            "Save changes to the document as a project before closing?",
-            QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Warning)
+        box.setWindowTitle("Unsaved changes")
+        box.setText(f"Save your changes to “{self._title()}” before closing?")
+        box.setInformativeText("If you close without saving, your page edits will be lost.")
+        save = (
+            box.addButton("Save Project", QMessageBox.AcceptRole)
             if self.save_act.isEnabled()
-            else QMessageBox.Discard | QMessageBox.Cancel,
-            QMessageBox.Cancel,
+            else None
         )
-        if answer == QMessageBox.Save:
+        discard = box.addButton("Close Without Saving", QMessageBox.DestructiveRole)
+        keep = box.addButton("Keep Working", QMessageBox.RejectRole)
+        box.setDefaultButton(save or keep)
+        box.setEscapeButton(keep)
+        box.exec()
+        clicked = box.clickedButton()
+        if save is not None and clicked is save:
             return self.save_project()
-        return answer == QMessageBox.Discard
+        return clicked is discard
 
     def closeEvent(self, event: Any) -> None:
         if not self._confirm_discard():
@@ -258,6 +274,9 @@ class MainWindow(
         if self.edit_worker is not None:
             self.edit_worker.blockSignals(True)
             self.edit_worker.wait()
+        if self.open_worker is not None:
+            self.open_worker.blockSignals(True)
+            self.open_worker.wait()
         self._save_window_state()
         shutil.rmtree(self._tmpdir, ignore_errors=True)
         super().closeEvent(event)
@@ -266,23 +285,29 @@ class MainWindow(
         """Remove leftover working folders from previous/crashed sessions."""
         stale = paths.stale_session_tmpdirs(self._tmpdir)
         if not stale:
-            QMessageBox.information(self, "Clean Up", "No leftover temporary files were found.")
+            QMessageBox.information(
+                self, "Clean up temporary files", "There are no leftover temporary files."
+            )
             return
         total = sum(paths.dir_size(directory) for directory in stale)
-        answer = QMessageBox.question(
+        folders = "folder" if len(stale) == 1 else "folders"
+        if not confirm(
             self,
-            "Clean Up Temporary Files",
-            f"Remove {len(stale)} leftover working folder(s) "
-            f"({_format_bytes(total)}) from previous sessions?\n\n"
-            "Close any other open Lexo windows first so their files are not removed.",
-            QMessageBox.Yes | QMessageBox.No,
-            QMessageBox.Yes,
-        )
-        if answer != QMessageBox.Yes:
+            "Clean up temporary files",
+            f"Remove {len(stale)} leftover temporary {folders} ({_format_bytes(total)})?",
+            "These are working copies left behind by earlier sessions. Close any other LEXO "
+            "windows first so their files aren't removed. Your projects aren't affected.",
+            accept="Remove Leftover Files",
+            reject="Keep Them",
+            destructive=True,
+        ):
             return
         removed, freed = paths.purge_session_tmpdirs(self._tmpdir)
         QMessageBox.information(
-            self, "Clean Up", f"Removed {removed} folder(s) and freed {_format_bytes(freed)}."
+            self,
+            "Clean up temporary files",
+            f"Removed {removed} {'folder' if removed == 1 else 'folders'} and freed "
+            f"{_format_bytes(freed)}.",
         )
         self.status.showMessage(f"Cleaned up {removed} folder(s), freed {_format_bytes(freed)}")
 
@@ -324,7 +349,11 @@ class MainWindow(
     def _refresh(self) -> None:
         has_doc = self.page_count > 0
         busy = (
-            self.worker is not None or self.batch_worker is not None or self.edit_worker is not None
+            self.worker is not None
+            or self.batch_worker is not None
+            or self.edit_worker is not None
+            or self.open_worker is not None
+            or self._loading_thumbnails
         )
         is_pdf = self.document.is_pdf if self.document else False
         browsing = self._project_dock_state is not None

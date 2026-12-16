@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from time import time
 
+from lexo.gui.dialogs import show_error
 from lexo.gui.qt import QDesktopServices, QMessageBox, QThread, QTimer, QUrl
 from lexo.update import (
     UpdateCheckError,
@@ -89,7 +90,13 @@ class UpdateMixin:
         if result is None:
             if manual:
                 self.status.showMessage("Update check failed")
-                QMessageBox.warning(self, "Update check failed", error or "Could not check PyPI.")
+                show_error(
+                    self,
+                    "Couldn't check for updates",
+                    "LEXO couldn't check for updates. Check your internet connection and try "
+                    "again.",
+                    error,
+                )
             return
         latest = result.latest_version if result.update_available else ""
         self._settings().setValue("updates/available_version", latest)
@@ -99,20 +106,20 @@ class UpdateMixin:
 
     def _show_update_result(self, result: UpdateStatus) -> None:
         if not result.update_available:
-            self.status.showMessage("Lexo is up to date")
+            self.status.showMessage("LEXO is up to date")
             QMessageBox.information(
                 self,
-                "Lexo is up to date",
+                "LEXO is up to date",
                 f"You are running the latest version ({result.current_version}).",
             )
             return
-        self.status.showMessage(f"Update available: Lexo {result.latest_version}")
+        self.status.showMessage(f"Update available: LEXO {result.latest_version}")
         box = QMessageBox(self)
         box.setWindowTitle("Update available")
-        box.setText(f"Lexo {result.latest_version} is available.")
-        box.setInformativeText(f"You are running Lexo {result.current_version}.")
-        view_update = box.addButton("View update", QMessageBox.ActionRole)
-        box.addButton(QMessageBox.Close)
+        box.setText(f"LEXO {result.latest_version} is available.")
+        box.setInformativeText(f"You're using LEXO {result.current_version}.")
+        view_update = box.addButton("See What's New", QMessageBox.ActionRole)
+        box.addButton("Not Now", QMessageBox.RejectRole)
         box.exec()
         if box.clickedButton() == view_update:
             QDesktopServices.openUrl(QUrl(release_url(result.latest_version)))

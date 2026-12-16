@@ -10,6 +10,7 @@ from __future__ import annotations
 
 try:  # PySide6 is optional until the user syncs GUI dependencies.
     from PySide6.QtCore import (
+        QFile,
         QPoint,
         QPropertyAnimation,
         QRect,
@@ -105,7 +106,7 @@ except ImportError:  # pragma: no cover - depends on optional GUI env
     Signal = _MissingSignal  # type: ignore[assignment]
     QPoint = QRect = QSettings = QSize = QThread = _MissingWidget  # type: ignore[assignment]
     QPropertyAnimation = QTimer = _MissingWidget  # type: ignore[assignment]
-    QDesktopServices = QUrl = _MissingWidget  # type: ignore[assignment]
+    QDesktopServices = QFile = QUrl = _MissingWidget  # type: ignore[assignment]
     QGraphicsOpacityEffect = _MissingWidget  # type: ignore[assignment]
     QAction = QColor = QIcon = QKeySequence = _MissingWidget  # type: ignore[assignment]
     QFont = QFontDatabase = _MissingWidget  # type: ignore[assignment]
@@ -135,6 +136,7 @@ __all__ = [
     "QColor",
     "QComboBox",
     "QDesktopServices",
+    "QFile",
     "QDockWidget",
     "QDialog",
     "QDialogButtonBox",

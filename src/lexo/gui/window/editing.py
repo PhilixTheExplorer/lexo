@@ -11,6 +11,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from lexo.domain.models import CropBox
+from lexo.gui.dialogs import confirm, show_error
 from lexo.gui.edit_worker import EditResult, EditWorker
 from lexo.gui.qt import QFileDialog, QInputDialog, QMenu, QMessageBox, QPoint
 from lexo.gui.tune_panel import SCOPE_ALL, SCOPE_SELECTED
@@ -94,7 +95,7 @@ class EditingMixin:
         keep = min(self.current, self.page_count - 1)
         self.progress.setRange(0, max(1, self.page_count))
         self.progress.setValue(0)
-        self._reload_pages(select=None, thumbs=result.thumbs)
+        self._reload_pages(result.thumbs, select=None)
         self.pages.blockSignals(True)
         self.pages.setCurrentRow(keep)
         self.pages.blockSignals(False)
@@ -104,7 +105,9 @@ class EditingMixin:
 
     def _fail_edit(self, message: str) -> None:
         self._end_edit()
-        QMessageBox.critical(self, "Edit failed", message)
+        show_error(
+            self, "Couldn't change the pages", "LEXO couldn't make that page change.", message
+        )
 
     def _end_edit(self) -> None:
         worker = self.edit_worker
@@ -169,10 +172,14 @@ class EditingMixin:
             return
         top, bottom, left, right = self.tune.crop_margins()
         if left + right >= 100 or top + bottom >= 100:
-            QMessageBox.information(self, "Crop", "Those margins remove the entire page.")
+            QMessageBox.information(
+                self, "Crop", "Those margins would cut away the whole page. Make them smaller."
+            )
             return
         if top == bottom == left == right == 0:
-            QMessageBox.information(self, "Crop", "Set crop margins or draw a crop box first.")
+            QMessageBox.information(
+                self, "Crop", "Set the crop margins or draw a crop box on the page first."
+            )
             return
         rows = self._scope_rows()
         # Capture the box before resetting the crop UI; the edit runs later, on the
@@ -183,7 +190,20 @@ class EditingMixin:
 
     def remove_selected(self) -> None:
         rows = self._selected_rows()
+        if not rows:
+            return
         plural = "s" if len(rows) != 1 else ""
+        if not confirm(
+            self,
+            "Remove pages",
+            f"Remove {len(rows)} page{plural} from this document?",
+            "Your original file isn't changed. To get the pages back, open the original "
+            "file again.",
+            accept=f"Remove Page{plural}",
+            reject=f"Keep Page{plural}",
+            destructive=True,
+        ):
+            return
         self._run_edit(
             lambda: self.document.remove(rows), message=f"Removing {len(rows)} page{plural}…"
         )
@@ -219,7 +239,7 @@ class EditingMixin:
         self._advance_ocr_checkpoint(order)
         self.progress.setRange(0, max(1, self.page_count))
         self.progress.setValue(0)
-        self._reload_pages(select=None, thumbs=result.thumbs)
+        self._reload_pages(result.thumbs, select=None)
         new_selected = [pos for pos, val in enumerate(order) if val in sel]
         new_current = order.index(self.current)
         self.pages.blockSignals(True)
@@ -281,13 +301,21 @@ class EditingMixin:
         try:
             self.document.extract(rows, target)
         except Exception as exc:
-            QMessageBox.critical(self, "Extract failed", str(exc))
+            show_error(
+                self,
+                "Couldn't save the pages",
+                "LEXO couldn't save the selected pages. Make sure the location is writable "
+                "and the file isn't open in another app.",
+                exc,
+            )
             return
         self.notify(f"Extracted {len(rows)} page(s)")
 
     def split_pdf(self) -> None:
         if self.document is None or not self.document.is_pdf:
-            QMessageBox.information(self, "PDF required", "Open a PDF to use this.")
+            QMessageBox.information(
+                self, "PDF required", "Splitting works on PDFs. Open a PDF first."
+            )
             return
         every, ok = QInputDialog.getInt(self, "Split PDF", "Pages per output file", 1, 1)
         if not ok:
@@ -296,7 +324,12 @@ class EditingMixin:
         try:
             results = self.document.split(every, Path(out_dir) if out_dir else None)
         except Exception as exc:
-            QMessageBox.critical(self, "Split failed", str(exc))
+            show_error(
+                self,
+                "Couldn't split the PDF",
+                "LEXO couldn't save the split files. Make sure the folder is writable.",
+                exc,
+            )
             return
         self.notify(f"Split into {len(results)} file(s)")
 
@@ -304,7 +337,11 @@ class EditingMixin:
         if on:
             if self.document is None or not self.document.is_pdf:
                 self.tune.reset_split()
-                QMessageBox.information(self, "PDF required", "Open a PDF to split spreads.")
+                QMessageBox.information(
+                    self,
+                    "PDF required",
+                    "Splitting two-page spreads works on PDFs. Open a PDF first.",
+                )
                 return
             self.tune.reset_crop()
             self.preview.set_split_mode(True)
@@ -314,7 +351,9 @@ class EditingMixin:
 
     def apply_split(self) -> None:
         if self.document is None or not self.document.is_pdf:
-            QMessageBox.information(self, "PDF required", "Open a PDF to use this.")
+            QMessageBox.information(
+                self, "PDF required", "Splitting two-page spreads works on PDFs. Open a PDF first."
+            )
             return
         ratio = self.preview.split_ratio()
         self.tune.reset_split()
@@ -322,7 +361,9 @@ class EditingMixin:
 
     def append_pdfs(self) -> None:
         if self.document is None or not self.document.is_pdf:
-            QMessageBox.information(self, "PDF required", "Open a PDF to use this.")
+            QMessageBox.information(
+                self, "PDF required", "Adding PDF pages works on PDFs. Open a PDF first."
+            )
             return
         filenames, _ = QFileDialog.getOpenFileNames(self, "Append PDF(s)", "", "PDF (*.pdf)")
         if not filenames:

@@ -67,7 +67,7 @@ class WelcomePanel(QWidget):
         pixmap = logo_pixmap()
         if not pixmap.isNull():
             logo.setPixmap(pixmap.scaled(72, 72, Qt.KeepAspectRatio, Qt.SmoothTransformation))
-        title = QLabel("Welcome to Lexo")
+        title = QLabel("Welcome to LEXO")
         title.setObjectName("WelcomeTitle")
         title.setAlignment(Qt.AlignCenter)
         acronym = QLabel(
@@ -185,5 +185,5 @@ class WelcomePanel(QWidget):
         layout.addStretch(1)
 
     def set_available_update(self, version: str) -> None:
-        self.update_text.setText(f"Lexo {version} is available" if version else "")
+        self.update_text.setText(f"LEXO {version} is available" if version else "")
         self.update_notice.setVisible(bool(version))

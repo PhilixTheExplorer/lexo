@@ -1,4 +1,9 @@
-"""Saved desktop projects, each with a prepared document and an OCR database."""
+"""Desktop projects, each with a prepared document and an OCR database.
+
+A project is created unsaved as soon as a document's OCR or proofreading needs
+storing, so resumable work always lives next to its document copy. Saving only
+marks it as kept.
+"""
 
 from __future__ import annotations
 
@@ -22,6 +27,12 @@ def _project_root() -> Path:
 
 
 @dataclass(frozen=True)
+class ProjectProgress:
+    ocr_done: int
+    reviewed: int
+
+
+@dataclass(frozen=True)
 class Project:
     directory: Path
     name: str
@@ -31,10 +42,11 @@ class Project:
     current_page: int = 0
     last_saved: float = 0
     ocr_key: str | None = None
+    saved: bool = True
 
     @classmethod
-    def create(cls, name: str, kind: str) -> Project:
-        return cls(_project_root() / uuid4().hex, name, kind)
+    def create(cls, name: str, kind: str, *, saved: bool = True) -> Project:
+        return cls(_project_root() / uuid4().hex, name, kind, saved=saved)
 
     @classmethod
     def open(cls, directory: Path) -> Project:
@@ -47,6 +59,10 @@ class Project:
             for path in files
         ):
             raise ValueError("Invalid project document paths")
+        database = directory / "ocr.sqlite3"
+        updated = max(
+            manifest.stat().st_mtime, database.stat().st_mtime if database.is_file() else 0
+        )
         return cls(
             directory,
             entry["name"],
@@ -54,39 +70,52 @@ class Project:
             files,
             entry["page_count"],
             entry["current_page"],
-            manifest.stat().st_mtime,
+            updated,
             entry.get("ocr_key"),
+            entry.get("saved", True),
         )
 
     @property
     def database(self) -> Path:
         return self.directory / "ocr.sqlite3"
 
-    def reviewed_count(self, settings: Settings) -> int | None:
+    def progress(self, settings: Settings) -> ProjectProgress | None:
         if not self.database.is_file():
-            return 0
+            return ProjectProgress(0, 0)
         try:
             uri = f"{self.database.resolve().as_uri()}?mode=ro"
             with closing(sqlite3.connect(uri, uri=True)) as db:
-                if not db.execute(
-                    "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'ocr_reviews'"
-                ).fetchone():
-                    return 0
-                counts: dict[str, int] = dict(
-                    db.execute(
-                        "SELECT review.run, count(*) FROM ocr_reviews AS review "
-                        "LEFT JOIN ocr_edits AS edit ON edit.run = review.run "
-                        "AND edit.page = review.page "
-                        "LEFT JOIN ocr_pages AS page ON page.run = review.run "
-                        "AND page.page = review.page AND page.kind != 'failed' "
-                        "WHERE review.page >= 0 AND review.page < ? "
-                        "AND review.text = coalesce(edit.text, page.text, review.text) "
-                        "GROUP BY review.run",
-                        (self.page_count,),
+                tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master")}
+                done: dict[str, int] = (
+                    dict(
+                        db.execute(
+                            "SELECT run, count(*) FROM ocr_pages WHERE kind != 'failed' "
+                            "AND page >= 0 AND page < ? GROUP BY run",
+                            (self.page_count,),
+                        )
                     )
+                    if "ocr_pages" in tables
+                    else {}
                 )
-            if not counts:
-                return 0
+                reviewed: dict[str, int] = (
+                    dict(
+                        db.execute(
+                            "SELECT review.run, count(*) FROM ocr_reviews AS review "
+                            "LEFT JOIN ocr_edits AS edit ON edit.run = review.run "
+                            "AND edit.page = review.page "
+                            "LEFT JOIN ocr_pages AS page ON page.run = review.run "
+                            "AND page.page = review.page AND page.kind != 'failed' "
+                            "WHERE review.page >= 0 AND review.page < ? "
+                            "AND review.text = coalesce(edit.text, page.text, review.text) "
+                            "GROUP BY review.run",
+                            (self.page_count,),
+                        )
+                    )
+                    if {"ocr_reviews", "ocr_edits", "ocr_pages"} <= tables
+                    else {}
+                )
+            if not (done or reviewed):
+                return ProjectProgress(0, 0)
             sources = self.files[0] if len(self.files) == 1 else self.files
             # A saved key identifies the revision even when the active OCR settings change.
             doc_id = json.loads(self.ocr_key)[2] if self.ocr_key else ocr_document_id(sources)
@@ -98,7 +127,7 @@ class Project:
             key = checkpoint_key(
                 kind, doc_id, "google", settings.ocr_language, settings.render_dpi, True
             )
-            return counts.get(key, 0)
+            return ProjectProgress(done.get(key, 0), reviewed.get(key, 0))
         except (OSError, sqlite3.Error, ValueError, TypeError, IndexError, KeyError):
             return None
 
@@ -109,6 +138,7 @@ class Project:
         current_page: int,
         *,
         ocr_key: str,
+        saved: bool,
     ) -> Project:
         """Publish a new snapshot only after all prepared pages have been copied."""
         files = self.files
@@ -133,6 +163,7 @@ class Project:
                 "page_count": page_count,
                 "current_page": current_page,
                 "ocr_key": ocr_key,
+                "saved": saved,
             }
             manifest.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
             published = self.directory / "project.json"
@@ -152,7 +183,12 @@ class Project:
         if snapshot is not None and self.files:
             self._remove_snapshot(self.files[0].parent.parent)
         return replace(
-            self, files=files, page_count=page_count, current_page=current_page, ocr_key=ocr_key
+            self,
+            files=files,
+            page_count=page_count,
+            current_page=current_page,
+            ocr_key=ocr_key,
+            saved=saved,
         )
 
     def _remove_snapshot(self, path: Path) -> None:
